@@ -114,7 +114,7 @@ begin
    elsif item in ('Saw','Amplifier') then m.boost[i]:=true;
    elsif item in ('Cuffs','Jam') then m.skip[j]:=true;
    elsif item in ('Heal','Stabilizer') then
-    if m.hp[i]<3 or m.hp[i]>=m.cap then raise exception 'Healing is locked below 3 charges or at full health'; end if;
+    if (m.mode='buckshot' and m.hp[i]<3) or m.hp[i]>=m.cap then raise exception 'Healing unavailable at this charge level'; end if;
     m.hp[i]:=m.hp[i]+1;
    elsif item in ('Invert','Phase') then
     if m.deck[1]=2 then raise exception 'Anomalies cannot be inverted'; end if;
