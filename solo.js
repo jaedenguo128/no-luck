@@ -1,11 +1,11 @@
 
 'use strict';
-const $=id=>document.getElementById(id),games=['Blackjack','Texas Hold’em','Roulette','Buckshot'],descriptions={'Texas Hold’em':'Two private cards, five community cards. Check, bet, call, raise or fold across four betting streets. Best five-card hand wins.',Blackjack:'Beat the dealer without going over 21. Server-verified wins and points count on your account.',Roulette:'Choose red or black. Server-verified wins and points count on your account.',Buckshot:'Five lives, eight inventory slots. Collect supplies each round. Recovery locks below three lives. Unranked practice.'},profits=[.5,1,1.5,2.5,4],losses=[1.5,1,.75,.5,1.25],red=new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]),order=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26],tau=Math.PI*2;
+const $=id=>document.getElementById(id),games=['Blackjack','Texas Hold’em','Roulette','Buckshot'],descriptions={'Texas Hold’em':'Two private cards, five community cards. Check, bet, call, raise or fold across four betting streets. Best five-card hand wins.',Blackjack:'Beat the dealer without going over 21. Server-verified wins and points count on your account.',Roulette:'Choose red or black. Server-verified wins and points count on your account.',Buckshot:'Five lives, eight inventory slots. Collect supplies each round. Recovery locks below three lives. Unranked; uses your shared account tokens.'},profits=[.5,1,1.5,2.5,4],losses=[1.5,1,.75,.5,1.25],red=new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]),order=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26],tau=Math.PI*2;
 const get=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}},save=(key,val)=>{try{localStorage.setItem(key,JSON.stringify(val))}catch{}},shuffle=a=>{for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a},sleep=ms=>new Promise(r=>setTimeout(r,ms)),rnd=(min,max)=>min+Math.random()*(max-min),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-let accountStats=null,serverRound=null;let money=Number(get('nlMoney',1000)),history=get('nlHistory',[]);if(!Number.isFinite(money)||money<0)money=1000;if(!Array.isArray(history))history=[];
+let accountStats=null,serverRound=null,buckServer=null,history=get('nlHistory',[]);if(!Array.isArray(history))history=[];
 const lv=1; // Fixed Normal difficulty
 let game='Blackjack',active=false,locked=false,w=0,deck=[],hand=[],dealer=[],hp=3,enemy=3,stock={},aiStock={},turnSide='player',round=1,knowledge=null,aiKnowledge=null,token=0,angle=0,ballAngle=0,ballRadius=0,ballVisible=false,rouletteLast=null,audio=null,sound=false,ambient=null,musicTimer=null,master=null,musicBeat=0,soundPreference=get('nlSound',true),phase='idle',playerRecoveryLocked=false,aiRecoveryLocked=false,playerShield=false,aiShield=false;
-const wallet=()=>{$('wallet').textContent=accountStats?accountStats.credits.toLocaleString()+' PTS · '+accountStats.wins.toLocaleString()+' WINS':'Loading account…';save('nlMoney',money);$('practiceBudget').hidden=!isDuel();$('practiceBudget').textContent='Unranked practice budget: '+money.toLocaleString();};
+const wallet=()=>{$('wallet').textContent=accountStats?accountStats.credits.toLocaleString()+' PTS · '+accountStats.wins.toLocaleString()+' WINS':'Loading account…';$('practiceBudget').hidden=!isDuel();$('practiceBudget').textContent='Unranked · shared account tokens · no ranked wins';};
 function log(s){const e=document.createElement('div');e.textContent=s;$('log').prepend(e);while($('log').children.length>8)$('log').lastElementChild.remove()}
 function say(s,d=''){$('status').textContent=s;$('detail').textContent=d}
 function stageState(s,thinking=false){phase=s;$('stageState').textContent=s;$('stageState').classList.toggle('thinking',thinking);$('meter').hidden=!thinking}
@@ -13,7 +13,7 @@ function callout(s){$('callout').textContent=s}
 function buttons(items){$('actions').replaceChildren();for(const [label,desc,fn,cls] of items){const b=document.createElement('button'),title=document.createElement('b'),sub=document.createElement('small');title.textContent=label;sub.textContent=desc||'';b.append(title);if(desc)b.append(sub);b.className=cls||'';b.addEventListener('click',fn);$('actions').append(b)}}
 function controls(title,hint=''){$('controlTitle').textContent=title;$('controlHint').textContent=hint}
 function lockActions(){locked=true;const btray=$('buckTray');if(btray)for(const b of btray.querySelectorAll('button'))b.disabled=true;const etray=$('enemyTray');if(etray)for(const b of etray.querySelectorAll('button'))b.disabled=true;for(const b of $('actions').querySelectorAll('button'))b.disabled=true;const tray=$('tray');if(tray)for(const b of tray.querySelectorAll('button'))b.disabled=true}
-function setBusy(on){$('actions').dataset.inRound=on?'yes':'no';$('start').disabled=on||(!isDuel()&&!accountStats);$('bet').disabled=on;for(const b of $('nav').querySelectorAll('button'))b.disabled=on}
+function setBusy(on){$('actions').dataset.inRound=on?'yes':'no';$('start').disabled=on||!accountStats;$('bet').disabled=on;for(const b of $('nav').querySelectorAll('button'))b.disabled=on}
 function isDuel(){return game==='Buckshot'}
 function tone(freq=150,seconds=.15,volume=.07,type='sine',end=freq){if(!sound||!audio)return;const t=audio.currentTime,o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,end),t+seconds);g.gain.setValueAtTime(volume,t);g.gain.exponentialRampToValueAtTime(.001,t+seconds);o.connect(g);g.connect(master||audio.destination);o.start(t);o.stop(t+seconds+.01)}
 function updateAmbient(){
@@ -37,9 +37,9 @@ $('sound').onclick=()=>enableSound(!sound);
 for(const g of games){const b=document.createElement('button');b.textContent=g;b.onclick=()=>choose(g);$('nav').append(b)}
 function choose(g){if(active||!games.includes(g))return;if($('oddsPanel'))$('oddsPanel').hidden=true;if($('moveCue'))$('moveCue').hidden=true;cueId++;hideItemHover();resetBuckScene();if(g==='Buckshot')resetBuck();token++;game=g;locked=false;rouletteLast=null;ballVisible=false;angle=0;$('stage').dataset.game=g;$('stage').dataset.difficulty=String(lv);$('stage').className='stage'+(isDuel()?' horror':'')+(g==='The Experiment'?' experiment':'');$('title').textContent=g;$('description').textContent=descriptions[g];$('stageTitle').textContent=g==='The Experiment'?'OBSERVATION ROOM':g==='Buckshot'?'THE BACK ROOM':'THE HOUSE / '+g.toUpperCase();$('nav').querySelectorAll('button').forEach(b=>{b.classList.toggle('selected',b.textContent===g);b.setAttribute('aria-pressed',b.textContent===g)});setBusy(false);updateDifficultyVisual();$('log').replaceChildren();$('visual').replaceChildren();stageState('WAITING');callout(isDuel()?(g==='Buckshot'?'“Sit down.”':'“You have been selected.”'):'');say('The table is open.','Set your wager and enter.');controls('Your move');buttons([]);if(g==='Roulette')initWheel();else if(g==='Blackjack')renderBJ(true);else if(g==='Texas Hold’em')renderHoldem();else{hp=enemy=maxLives();round=1;deck=[];stock={scan:1,bypass:1};aiStock={};playerRecoveryLocked=aiRecoveryLocked=playerShield=aiShield=false;renderDuel()}updateAmbient();wallet()}
 function animatedOutcome(win,push,delta){let panel=document.getElementById('nlOutcome');if(!panel){panel=document.createElement('div');panel.id='nlOutcome';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.innerHTML='<div class="inner"><div>ROUND COMPLETE</div><h2></h2><p></p><button type="button">Continue</button></div>';document.body.append(panel);panel.querySelector('button').onclick=()=>{panel.hidden=true};}panel.className=push?'push':win?'win':'loss';panel.querySelector('h2').textContent=push?'PUSH':win?'VICTORY':'DEFEAT';panel.querySelector('p').textContent=(delta>=0?'+':'−')+Math.abs(delta)+' fictional points';panel.hidden=false;panel.querySelector('button').focus();}
-function finish(win,push=false,mult=null){if(!active)return;active=false;locked=false;const duel=isDuel(),delta=push?0:win?Math.floor(w*(mult??(duel?profits[lv]:1))):-Math.ceil(w*(duel?losses[lv]:1));money=Math.max(0,money+delta);wallet();setBusy(false);if(duel)renderDuel();const msg=push?'Push.':win?(duel?'You survived.':'You win.'):(duel?'The house remembers.':'The house wins.');say(msg,(delta>=0?'+':'−')+Math.abs(delta)+' points');log(msg+' '+(delta>=0?'+':'−')+Math.abs(delta)+' points');stageState(push?'PUSH':win?'VICTORY':'DEFEAT');animatedOutcome(win,push,delta);controls('Round complete','Enter the table to play again.');buttons([]);if(duel)callout(win?'“Until next time.”':'“We will remember you.”');tone(win?320:95,.5,.07,'sine',win?640:43);if(money===0)buttons([['Practice reset','Restore 1,000 fictional points',()=>{money=1000;wallet();buttons([]);say('Practice balance restored.')}]]);}
-async function start(){if(active)return;if(!isDuel()){await startServerRound();return}w=Math.floor(Number($('bet').value));const duel=isDuel();if(!Number.isFinite(w)||w<1||money<Math.ceil(w*(duel?losses[lv]:1))){say('Insufficient points or invalid wager.','Try a smaller wager.');return}active=true;locked=false;token++;setBusy(true);updateDifficultyVisual();if(soundPreference&&!sound)enableSound(true);else if(sound)updateAmbient();$('log').replaceChildren();log('Wager '+w+' points.');callout('');
-hp=enemy=maxLives();playerRecoveryLocked=aiRecoveryLocked=playerShield=aiShield=false;stock={};aiStock={};round=1;knowledge=aiKnowledge=null;turnSide='player';log('Win +'+Math.floor(w*profits[lv])+' / Lose −'+Math.ceil(w*losses[lv]));await roundIntro(true);playerTurn()}
+// All real wagers settle on the server; the old local practice wallet is retired.
+function finish(){retryBuck(Error('Reconnect to your saved server match.'))}
+async function start(){if(active||!accountStats)return;if(isDuel())await startBuckServer();else await startServerRound()}
 $('start').onclick=start;
 const suits=['♠','♥','♣','♦'],ranks=['','A','2','3','4','5','6','7','8','9','10','J','Q','K'];
 function score(a){let s=a.reduce((t,c)=>t+Math.min(c.rank,10),0);for(const c of a)if(c.rank===1&&s+10<=21){s+=10;break}return s}
@@ -150,7 +150,7 @@ function finishServer(r){
  tone(win?320:95,.5,.07,'sine',win?640:43);
 }
 async function initSoloAccount(){
- try{const r=await soloRPC('status');if(r&&!r.result){await showServerRound(r,false)}else if(!active)setBusy(false)}
+ try{const r=await soloRPC('status');const b=await buckRPC('status');if(b&&!b.result&&(game==='Buckshot'||!r||r.result)){await resumeBuck(b,false)}else if(r&&!r.result){await showServerRound(r,false)}else if(!active)setBusy(false)}
  catch(e){say('Account unavailable.','Refresh to reconnect: '+(e?.message||String(e)));if(!active)setBusy(false)}
 }
 function initWheel(){ $('visual').innerHTML='<div class="roulette"><canvas id="wheel" width="620" height="620" aria-label="European roulette wheel with spinning ball"></canvas><div class="roulette-result" id="wheelResult">37 POCKETS</div></div>';drawWheel()}
@@ -379,7 +379,7 @@ function chooseSlot(i){if(!active||locked||turnSide!=='player'||!pInventory[i])r
 function buckButtons(){
 let k=pInventory[selectedSlot];if(borrowMode){controls('Select opponent item','Select a highlighted slot in the opponent’s inventory.');buttons([['Cancel','Keep your Override token',()=>{borrowMode=false;renderBuck();buckButtons()}]]);return}
 controls('Your move',k?'Use the selected item or choose a target.':'Select an inventory slot, or choose a target.');
-const opts=[['Take it','A safe self-target keeps your turn',()=>buckPlayerMove('self')],['Give to dealer','Send the hidden result to the opponent',()=>buckPlayerMove('opponent'),'danger']];
+const opts=[['Take it','A safe self-target keeps your turn',()=>buckPlayerMove('self')],['Give to dealer','Send the hidden result to the opponent',()=>buckPlayerMove('opponent'),'danger'],['Forfeit','Lose this wager',()=>{if(confirm('Forfeit this unranked wager?'))buckServerStep('forfeit')},'danger']];
 if(k){if(usableBuck(k,'player'))opts.unshift(['Use '+items[k].name,items[k].desc,()=>confirmSlot(selectedSlot),'buck-choice']);else opts.unshift(['Deselect',disabledReason(k),()=>{selectedSlot=-1;renderBuck();buckButtons()}])}buttons(opts)
 }
 function buckTurn(){if(!active)return;turnSide='player';locked=false;selectedSlot=-1;borrowMode=false;buckResult='';sceneAction='';renderBuck();stageState('YOUR TURN');say(currentKnowledge('player')!==null?'You know the next result: '+typeName(currentKnowledge('player')):'Your move.',riskText());callout(hp<3?'“No second chances.”':'“Choose carefully.”');buckButtons()}
@@ -408,8 +408,8 @@ else if(key==='receiver'){const pos=deck.length>1?2+Math.floor(Math.random()*(de
 else if(key==='serum'){if(Math.random()<.5){heal(side,2);info='Tonic stabilizes: up to two lives restored.'}else{takeDamage(side,1);info='Tonic backfires: one life lost.';hitFX('hit')}}
 say(items[key].name.toUpperCase(),info);if(!ai||!['lens','receiver'].includes(key))log(info);updateHealth();await sleep(ai?1600:1150);sceneAction='';buckResult='';renderBuck();if(hp<=0||enemy<=0){finish(enemy<=0);return false}return true
 }
-async function confirmSlot(i){const key=pInventory[i];if(!active||locked||turnSide!=='player'||!usableBuck(key,'player'))return;if(key==='borrow'){borrowMode=true;renderBuck();buckButtons();return}lockActions();pInventory[i]=null;selectedSlot=-1;await activateBuck('player',key);if(!active)return;await buckReload();buckTurn()}
-async function borrowSlot(i){if(!active||locked||!borrowMode||pInventory[selectedSlot]!=='borrow')return;const key=aInventory[i];if(!key||key==='borrow'||!usableBuck(key,'player'))return;lockActions();pInventory[selectedSlot]=null;aInventory[i]=null;selectedSlot=-1;borrowMode=false;stageState('OVERRIDE',true);say('Item acquired: '+items[key].name,'Activating it immediately.');log('You acquire an opposing '+items[key].name+'.');renderBuck();buckTag('OVERRIDE · '+items[key].name);await sleep(1400);await activateBuck('player',key);if(!active)return;await buckReload();buckTurn()}
+async function confirmSlot(i){const key=pInventory[i];if(!active||locked||turnSide!=='player'||!usableBuck(key,'player'))return;if(key==='borrow'){borrowMode=true;renderBuck();buckButtons();return}await buckServerStep('item',{slot:i+1})}
+async function borrowSlot(i){if(!active||locked||!borrowMode||pInventory[selectedSlot]!=='borrow')return;const key=aInventory[i];if(!key||key==='borrow'||!usableBuck(key,'player'))return;await buckServerStep('item',{slot:selectedSlot+1,steal:i+1})}
 // Original synthesized effects: quiet mechanical tick versus a brief low, noisy impact.
 function buckShotSound(hazard){
  if(!sound||!audio)return;
@@ -438,7 +438,7 @@ if(next==='player'){buckTurn();return}
 next=await buckAI();if(!active)return;
 }
 }
-async function buckPlayerMove(target){if(!active||locked||turnSide!=='player')return;lockActions();selectedSlot=-1;borrowMode=false;history.push(target);save('nlHistory',history.slice(-100));const keep=await buckResolve('player',target);if(active)await buckAdvance(keep?'player':'ai')}
+async function buckPlayerMove(target){if(!active||locked||turnSide!=='player')return;await buckServerStep('shoot',{target})}
 // Bayesian estimate from the public reveals and the known round-generation rules.
 function buckRiskEstimate(){
  const n=buckSeen.length;let weight=0,sum=0;
@@ -497,4 +497,47 @@ function moveCue(title,detail,icon='◎',danger=false){const cue=$('moveCue');if
 
 // Probabilities use only information available to the player, not hidden order.
 function renderOdds(){const el=$('oddsPanel');if(el){el.hidden=true;el.replaceChildren()}}
+
+// Server-authoritative unranked Buckshot. Only selected moves and versions leave the browser.
+async function buckRPC(action,payload={}){
+ await window.nlReady;const {data,error}=await window.nlClient.rpc('nl_buck_solo',{action,payload});if(error)throw error;
+ accountStats={...(accountStats||{}),credits:data.credits,wins:data.wins};buckServer=data.round;wallet();return data.round;
+}
+function applyBuckSnapshot(r,prior=null){
+ w=r.stake;round=r.round;hp=r.hp[0];enemy=r.hp[1];playerRecoveryLocked=r.recovery[0];aiRecoveryLocked=r.recovery[1];pBoost=r.boost[0];aBoost=r.boost[1];pSkip=r.skip[0];aSkip=r.skip[1];
+ pInventory=r.p_items.slice();aInventory=r.a_items.slice();knowledge=r.known<0?null:r.known;aiKnowledge=null;pIntel=Object.entries(r.intel||{}).map(([pos,value])=>({pos:Number(pos),value}));aIntel=[];
+ // The deck is never transmitted; this single local sentinel only marks an active chamber.
+ deck=r.result?[]:[null];turnSide=r.turn===1?'player':'ai';selectedSlot=-1;borrowMode=false;
+ newBuckSlots={player:new Set(),ai:new Set()};if(!prior||prior.round!==r.round){for(let k=0;k<8;k++){if(pInventory[k]&&pInventory[k]!==prior?.p_items?.[k])newBuckSlots.player.add(k);if(aInventory[k]&&aInventory[k]!==prior?.a_items?.[k])newBuckSlots.ai.add(k)}}
+}
+async function sharedBuckBrief(first=false){
+ lockActions();buttons([]);stageState('ROUND BRIEFING',true);callout('');
+ if(first){overlay('THE INVENTORY','Five lives, eight supply slots. This unranked wager uses your shared tokens.','THE RULES');const inner=$('cinematic').children[0],rules=document.createElement('div');rules.className='rules-list';for(const t of ['Choose and use items before your shot. Unused supplies carry over to the next round.','Shot counts are hidden. Safe self-targets retain the turn. Hazards remove lives. Recovery locks below three.','Win to receive twice your stake (net gain equals the wager); lose or forfeit and your stake is lost. No ranked win is awarded.']){const e=document.createElement('div');e.textContent=t;rules.append(e)}inner.append(rules);await ruleWait(13000)}
+ const names=[...newBuckSlots.player].map(k=>items[pInventory[k]]?.name).filter(Boolean);overlay('ROUND '+round,'Chamber contents hidden. '+names.length+' new supplies.','SUPPLY DROP',names,null);stageState('ROUND '+round+' LOADING',true);tone(76,1.1,.07,'triangle',45);await ruleWait(6500);
+ for(let n=3;n>0;n--){overlay('SEQUENCE SEALED','The table is ready.','ROUND '+round,[],null,n);await sleep(750)}
+ $('cinematic').hidden=true;$('cinematic').className='cinematic';buckDropping=true;buckDropStarted=performance.now();renderBuck();tone(150,.12,.065,'triangle',52);await sleep(1100);buckDropping=false;newBuckSlots={player:new Set(),ai:new Set()};
+}
+function finishSharedBuck(r){active=false;locked=false;wallet();renderBuck();setBusy(false);const win=r.result==='win',delta=r.payout-r.stake;stageState(win?'VICTORY':'DEFEAT');say(win?'You survived.':'The house wins.',(delta>=0?'+':'−')+Math.abs(delta)+' shared tokens · unranked');log('Account balance confirmed.');animatedOutcome(win,false,delta);controls('Match complete',accountStats.credits===0?'Visit the item shop for emergency tokens.':'Enter again to play.');buttons([]);tone(win?320:95,.5,.07,'sine',win?640:43)}
+function retryBuck(e){active=true;lockActions();setBusy(true);$('cinematic').hidden=true;stageState('CONNECTION PAUSED');say('Match saved on server.',e?.message||String(e));buttons([['Reconnect','Resume your saved wager',async()=>{try{const r=await buckRPC('status');if(r)await resumeBuck(r,false);else{active=false;choose('Buckshot');setBusy(false)}}catch(err){retryBuck(err)}}]])}
+async function resumeBuck(r,first){if(game!=='Buckshot'){active=false;choose('Buckshot')}active=true;lockActions();setBusy(true);$('bet').value=r.stake;applyBuckSnapshot(r);renderBuck();if(r.result){finishSharedBuck(r);return}if(first)await sharedBuckBrief(true);await continueSharedBuck(r)}
+async function startBuckServer(){const stake=Number($('bet').value);if(!Number.isInteger(stake)||stake<1||stake>10000||stake>accountStats.credits){say('Invalid wager or insufficient tokens.','Use 1–10,000 account tokens.');return}
+ active=true;lockActions();setBusy(true);buttons([]);stageState('CONNECTING',true);$('log').replaceChildren();if(soundPreference&&!sound)enableSound(true);
+ try{const previous=buckServer?.id??null;const prior=buckServer;const r=await buckRPC('start',{stake,previous});if(!r)throw Error('No round returned');await resumeBuck(r,!prior||r.id!==prior.id)}catch(e){try{const r=await buckRPC('status');if(r&&!r.result){await resumeBuck(r,false);return}active=false;choose('Buckshot');say('Wager not started.',e?.message||String(e))}catch{retryBuck(e)}}
+}
+async function animateSharedBuck(r,prior){const e=r.event||{},ai=e.side===2,who=ai?'Dealer':'You';
+ if(e.kind==='shot'){
+  const target=e.target===1?'you':'dealer';sceneAction='ACT';stageState(ai?'OPPONENT SELECTS':'TARGET SELECTED',true);say(who+' selects '+target+'.','Wait for the reveal.');buckTag(who.toUpperCase()+' → '+target.toUpperCase());await sleep(ai?1550:600);
+  sceneAction='AIM';$('device').className='buck-device '+(e.target===2?'point-enemy':'point-you');stageState('RESOLVING',true);await sleep(ai?2350:1500);await buckBlackout(e.outcome===1);
+  applyBuckSnapshot(r,prior);buckResult=e.outcome===1?'!':'○';renderBuck();$('device').className='buck-device '+(e.outcome===1?'hazard':'safe');moveCue(typeName(e.outcome),e.message,buckResult,e.outcome===1);if(e.outcome===1){$('stage').classList.remove('shake');void $('stage').offsetWidth;$('stage').classList.add('shake')}stageState('RESULT REVEALED');say(typeName(e.outcome),e.message);log(who+' · '+e.message);await sleep(ai?2300:1800);buckResult='';sceneAction='';
+ }else if(e.kind==='item'){sceneAction='USE';const name=items[e.key]?.name||e.key;moveCue(ai?'OPPONENT ITEM':'YOUR ITEM',name,items[e.key]?.icon||'•');stageState((ai?'OPPONENT ':'')+name.toUpperCase(),true);say(who+' uses '+name+'.');buckTag(name.toUpperCase());await sleep(ai?2050:1250);applyBuckSnapshot(r,prior);renderBuck();say(name,e.message);log(who+' · '+name+' · '+e.message);await sleep(ai?1600:1150);sceneAction='';}
+ else applyBuckSnapshot(r,prior);
+ if(e.skipped){say('Turn skipped.',e.skipped===1?'You are restrained.':'Dealer is restrained.');await sleep(1250)}
+ if(!r.result&&r.round!==prior.round)await sharedBuckBrief(false)
+}
+async function continueSharedBuck(r){
+ while(active&&!r.result&&r.turn===2){stageState('OPPONENT THINKING',true);say('Dealer considers its inventory.','Chamber contents hidden');await sleep(1700);const previous=r;r=await buckRPC('ai',{id:r.id,version:r.version});await animateSharedBuck(r,previous)}
+ if(r.result)finishSharedBuck(r);else buckTurn();
+}
+async function buckServerStep(action,payload={}){if(!active||locked||!buckServer||buckServer.result)return;lockActions();buttons([]);const prior=buckServer;try{const r=await buckRPC(action,{id:prior.id,version:prior.version,...payload});if(!r)throw Error('No match returned');await animateSharedBuck(r,prior);await continueSharedBuck(r)}catch(e){retryBuck(e)}}
+
 wallet();const requestedMode=new URLSearchParams(location.search).get('mode');choose(requestedMode==='holdem'||requestedMode==='Poker'?'Texas Hold’em':games.includes(requestedMode)?requestedMode:game);if(!soundPreference)$('sound').textContent='Sound off';setBusy(true);initSoloAccount();
