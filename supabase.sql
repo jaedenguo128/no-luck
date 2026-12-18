@@ -55,8 +55,9 @@ begin
  if u is null then raise exception 'Sign in first'; end if;
  -- Serialize room membership and settlement; individual actions are atomic.
  perform pg_advisory_xact_lock(7312861);
- select coalesce(nullif(raw_user_meta_data->>'username',''),'Player') into rawname from auth.users where id=u;
- insert into nl_private.players(id,name) values(u,coalesce(nullif(left(regexp_replace(rawname,'[^a-zA-Z0-9_ -]','','g'),22),''),'Player')||'#'||left(u::text,4)) on conflict(id) do nothing;
+ select split_part(email,'@',1) into rawname from auth.users where id=u and email ~ '^[a-z0-9_]{3,22}@no-luck[.]example[.]com$';
+ if rawname is null then raise exception 'Use a NO LUCK username account'; end if;
+ insert into nl_private.players(id,name) values(u,rawname) on conflict(id) do nothing;
  select * into p from nl_private.players where id=u;
  if action='profile' then return jsonb_build_object('name',p.name,'credits',p.credits,'wins',p.wins,'losses',p.losses); end if;
  if action='leaderboard' then
