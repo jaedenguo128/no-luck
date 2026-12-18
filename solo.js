@@ -170,7 +170,7 @@ const loadouts=[
 {title:'No certainty',deck:[1,1,1,1,0,0,0],stock:{scan:1,bypass:1,guard:1}}
 ];
 function abilityName(key){return game==='The Experiment'?(key==='scan'?'Probe':key==='bypass'?'Purge':abilityInfo[key].name):abilityInfo[key].name}
-function riskText(){const hazard=deck.filter(x=>x===1).length,safe=deck.filter(x=>x===0).length,anomaly=deck.filter(x=>x===2).length;return hazard+' hazard · '+safe+' safe'+(game==='The Experiment'?' · '+anomaly+' anomaly':'')+' · '+deck.length+' remaining'}
+function riskText(){return 'Chamber contents hidden'}
 function loadDuel(first=false){
 let plan;
 if(game==='Buckshot'){
@@ -195,7 +195,7 @@ say(isBuck?'The lights dim.':'The observer activates the chamber.','Listen. Read
 }
 const plan=loadDuel(first);renderDuel();stageState('ROUND '+round+' LOADING',true);const title=game==='Buckshot'?'ROUND '+round:'TRIAL '+round;
 const load=abilityKeys.filter(k=>stock[k]>0).map(k=>abilityName(k)+' ×'+stock[k]);
-overlay(title,plan.title+' · '+riskText(),game==='Buckshot'?'FRESH EQUIPMENT':'NEW SEQUENCE',load,[...deck].sort((a,b)=>b-a));say(title+' · '+plan.title,'The mix is revealed; the order stays hidden.');tone(76,1.1,.075,'triangle',45);await sleep(4300);
+overlay(title,plan.title+' · '+riskText(),game==='Buckshot'?'FRESH EQUIPMENT':'NEW SEQUENCE',load,null);say(title+' · '+plan.title,'The chamber contents and order stay hidden.');tone(76,1.1,.075,'triangle',45);await sleep(4300);
 stageState('COUNTDOWN',true);for(let i=3;i>0;i--){overlay('SEQUENCE SEALED','The order is hidden. '+(game==='Buckshot'?'Lives carry into the next round.':'Wait for the signal.'),title,[],null,i);tone(140,.22,.075,'sine',62);await sleep(780)}
 overlay('BEGIN','The sequence is live.',title);tone(238,.55,.075,'triangle',74);await sleep(650);$('cinematic').className='cinematic exit';await sleep(650);$('cinematic').hidden=true;$('cinematic').className='cinematic';renderDuel();log(title+' begins.')
 }
@@ -353,8 +353,11 @@ function renderBuck(){hideItemHover();renderOdds();
 ensureBuckScene();const v=$('visual');v.innerHTML='<div class="hud"><div class="health"><span>YOU</span><div class="pips" id="youPips"></div><div class="recovery" id="youRecovery"></div></div><div class="health"><span>DEALER</span><div class="pips" id="aiPips"></div><div class="recovery" id="aiRecovery"></div></div></div><div class="buck-action-tag" id="buckTag" hidden></div><div class="opponent-inventory"><div class="inventory-heading"><span>Opponent supplies</span><span id="enemyCount"></span></div><div class="inventory-grid" id="enemyTray"></div></div><div class="buck-panel"><div class="buck-device" id="device"><div class="device-indicator" id="indicator">?</div></div><div class="buck-sequence" id="deck"></div><div class="buck-round-info" id="duelInfo"></div><div class="inventory-wrap"><div class="inventory-heading"><span>Your inventory</span><span id="playerCount"></span></div><div class="inventory-grid" id="buckTray"></div><div class="inventory-detail" id="itemDetail"></div></div></div>';
 updateHealth();$('enemyCount').textContent=aInventory.filter(Boolean).length+' / 8';$('playerCount').textContent=pInventory.filter(Boolean).length+' / 8';
 for(let i=0;i<8;i++){$('buckTray').append(slotButton(pInventory[i],i,'player'));$('enemyTray').append(slotButton(aInventory[i],i,'ai'))}
-for(let i=1;i<=deck.length;i++){const e=document.createElement('span');let hint=i===1?currentKnowledge('player'):pIntel.find(x=>x.pos===i)?.value;e.className='shell'+(hint!==null&&hint!==undefined?' known '+(hint===1?'danger':'safe'):'');e.textContent=hint===1?'!':hint===0?'○':'?';e.title='Position '+i+(hint===1?': hazard':hint===0?': safe':' · unknown');$('deck').append(e)}
-$('duelInfo').textContent='ROUND '+round+' · '+(deck.length?riskText():'Awaiting sequence')+(pBoost?' · SURGE ACTIVE':'')+(aSkip?' · OPPONENT RESTRAINED':'')+(pSkip?' · YOU RESTRAINED':'');
+// Only display information earned from items; never render one marker per remaining shot.
+const hints=new Map(pIntel.map(x=>[x.pos,x.value]));const next=currentKnowledge('player');if(next!==null)hints.set(1,next);
+if(!hints.size){const e=document.createElement('span');e.className='shell';e.textContent='?';e.title='Chamber contents hidden';$('deck').append(e)}
+else for(const [pos,value] of [...hints].sort((a,b)=>a[0]-b[0])){const e=document.createElement('span');e.className='shell known '+(value===1?'danger':'safe');e.textContent=pos+':'+(value===1?'!':'○');e.title='Private clue: position '+pos+' is '+typeName(value);$('deck').append(e)}
+$('duelInfo').textContent='ROUND '+round+' · '+(active?riskText():'Awaiting sequence')+(pBoost?' · SURGE ACTIVE':'')+(aSkip?' · OPPONENT RESTRAINED':'')+(pSkip?' · YOU RESTRAINED':'');
 const k=pInventory[selectedSlot];$('itemDetail').textContent=borrowMode?'Select a highlighted opponent slot.':k?items[k].name+' — '+(usableBuck(k,'player')?items[k].desc:disabledReason(k)):'Select an item to inspect, then confirm to use it.';
 $('indicator').textContent=buckResult|| (currentKnowledge('player')===1?'!':currentKnowledge('player')===0?'○':'?')
 }
@@ -370,11 +373,11 @@ function buckTurn(){if(!active)return;turnSide='player';locked=false;selectedSlo
 function ruleWait(ms){return new Promise(resolve=>{let done=false;const end=()=>{if(done)return;done=true;resolve()};const b=document.createElement('button');b.className='continue';b.textContent='Continue';b.onclick=end;const inner=$('cinematic').children[0];inner.append(b);setTimeout(end,ms)})}
 async function buckRoundIntro(first=false){
 lockActions();buttons([]);sceneAction='';controls('Round briefing','Read the rules and new supplies before proceeding.');stageState('ROUND BRIEFING',true);callout('');
-if(first){resetBuck();pInventory=freshSlots();aInventory=freshSlots();deck=[];renderBuck();overlay('THE INVENTORY','Five lives. A hidden sequence. Eight supply slots.','THE RULES');const inner=$('cinematic').children[0],rules=document.createElement('div');rules.className='rules-list';for(const text of ['Select an item to inspect its effect, then choose Use. Unused supplies carry over. The first drop awards 1–3 items; later drops award 1–4, filling only empty slots.','A safe self-target earns another move. Other results pass the turn. Hazards cost a life; the Surge chip can increase damage.','Five lives maximum. Once below three, you can never recover lives during that match.']){const e=document.createElement('div');e.textContent=text;rules.append(e)}inner.append(rules);say('Read the rules.','The briefing lasts 13 seconds, or Continue when ready.');tone(55,1.7,.10,'sine',36);await ruleWait(13000)}
+if(first){resetBuck();pInventory=freshSlots();aInventory=freshSlots();deck=[];renderBuck();overlay('THE INVENTORY','Five lives. A hidden sequence. Eight supply slots.','THE RULES');const inner=$('cinematic').children[0],rules=document.createElement('div');rules.className='rules-list';for(const text of ['Select an item to inspect its effect, then choose Use. Unused supplies carry over. The first drop awards 1–3 items; later drops award 1–4, filling only empty slots.','Shot counts and types are hidden. A safe self-target earns another move; other results pass the turn. Hazards cost a life; the Surge chip can increase damage.','Five lives maximum. Once below three, you can never recover lives during that match.']){const e=document.createElement('div');e.textContent=text;rules.append(e)}inner.append(rules);say('Read the rules.','The briefing lasts 13 seconds, or Continue when ready.');tone(55,1.7,.10,'sine',36);await ruleWait(13000)}
 pIntel=[];aIntel=[];knowledge=aiKnowledge=null;buckResult='';selectedSlot=-1;borrowMode=false;
 const mix=makeBuckMix();deck=shuffle([...mix]);const supplyCount=1+Math.floor(Math.random()*(first?3:4));let got=supply('player',supplyCount,first),bot=supply('ai',supplyCount,first);
 renderBuck();stageState('ROUND '+round+' LOADING',true);const title='ROUND '+round;say(title+' · Supplies delivered.','Supply roll: '+supplyCount+' each, limited by available slots.');log(title+' · '+riskText());log('You receive '+(got.map(k=>items[k].name).join(', ')||'no new supplies (inventory full)')+'.');
-overlay(title,riskText()+' · Supply roll: '+supplyCount+' each. '+(got.length?got.length+' new supplies delivered to you.':'Your inventory is full.'),'SUPPLY DROP',got.map(k=>items[k].name),[...mix].sort((a,b)=>b-a));tone(76,1.2,.08,'triangle',45);await ruleWait(7500);
+overlay(title,riskText()+' · Supply roll: '+supplyCount+' each. '+(got.length?got.length+' new supplies delivered to you.':'Your inventory is full.'),'SUPPLY DROP',got.map(k=>items[k].name),null);tone(76,1.2,.08,'triangle',45);await ruleWait(7500);
 stageState('COUNTDOWN',true);for(let i=3;i>0;i--){overlay('SEQUENCE SEALED','Order is hidden. The inventory is ready.',title,[],null,i);tone(140,.20,.07,'sine',62);await sleep(900)}
 overlay('BEGIN','The sequence is live.',title);tone(238,.55,.075,'triangle',74);await sleep(750);$('cinematic').className='cinematic exit';await sleep(650);$('cinematic').hidden=true;$('cinematic').className='cinematic';renderBuck();log(title+' begins.')
 }
