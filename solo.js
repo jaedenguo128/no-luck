@@ -271,9 +271,10 @@ const items={
 };
 const itemPool=Object.keys(items),freshSlots=()=>Array(8).fill(null);
 let pInventory=freshSlots(),aInventory=freshSlots(),selectedSlot=-1,borrowMode=false,pBoost=false,aBoost=false,pSkip=false,aSkip=false,pIntel=[],aIntel=[],buckResult='',buckScene=null,sceneAction='',introResolve=null;
-function resetBuck(){knowledge=aiKnowledge=null;pInventory=freshSlots();aInventory=freshSlots();selectedSlot=-1;borrowMode=false;pBoost=aBoost=pSkip=aSkip=false;pIntel=[];aIntel=[];buckResult='';sceneAction=''}
+let buckSeen=[],buckFlipped=false,buckDropping=false,buckDropStarted=0,newBuckSlots={player:new Set(),ai:new Set()};
+function resetBuck(){buckSeen=[];buckFlipped=false;buckDropping=false;newBuckSlots={player:new Set(),ai:new Set()};knowledge=aiKnowledge=null;pInventory=freshSlots();aInventory=freshSlots();selectedSlot=-1;borrowMode=false;pBoost=aBoost=pSkip=aSkip=false;pIntel=[];aIntel=[];buckResult='';sceneAction=''}
 function inv(side){return side==='ai'?aInventory:pInventory}
-function addSupply(side,key){let slots=inv(side),i=slots.indexOf(null);if(i<0)return false;slots[i]=key;return true}
+function addSupply(side,key){let slots=inv(side),i=slots.indexOf(null);if(i<0)return false;slots[i]=key;newBuckSlots[side].add(i);return true}
 function supply(side,n,first){const got=[];let pool=first?shuffle([...itemPool]):itemPool;for(let i=0;i<n;i++){const k=first?pool[i%pool.length]:pool[Math.floor(Math.random()*pool.length)];if(!addSupply(side,k))break;got.push(k)}return got}
 function usableBuck(key,side){if(!key)return false;const ai=side==='ai',healLocked=ai?aiRecoveryLocked:playerRecoveryLocked,lives=ai?enemy:hp,opp=inv(ai?'player':'ai');if(key==='repair')return !healLocked&&lives>=3&&lives<5;if(key==='serum')return !healLocked&&lives>=3&&lives<5;if(key==='surge')return !(ai?aBoost:pBoost);if(key==='restraint')return !(ai?pSkip:aSkip);if(key==='lens')return currentKnowledge(side)===null&&deck.length>0;if(key==='borrow')return opp.some(k=>k&&k!=='borrow'&&usableBuck(k,side));return deck.length>0}
 function disabledReason(key,side='player'){if(!key)return 'Empty slot';if(['repair','serum'].includes(key)&& (side==='ai'?aiRecoveryLocked:playerRecoveryLocked))return 'Recovery locked for the rest of the match.';if(['repair','serum'].includes(key)&&(side==='ai'?enemy:hp)===5)return 'Already at full health.';if(key==='borrow')return 'No usable opposing items.';if(key==='surge')return 'Surge already primed.';if(key==='restraint')return 'Opponent already restrained.';if(key==='lens')return 'Current token already known.';return items[key].desc}
@@ -281,8 +282,8 @@ function takeDamage(side,n){if(side==='ai'){enemy=Math.max(0,enemy-n);if(enemy<3
 function heal(side,n){if(side==='ai'){if(!aiRecoveryLocked&&enemy>=3)enemy=Math.min(5,enemy+n)}else if(!playerRecoveryLocked&&hp>=3)hp=Math.min(5,hp+n)}
 function setKnowledge(side,x){if(side==='ai')aiKnowledge=x;else knowledge=x}
 function currentKnowledge(side){let base=side==='ai'?aiKnowledge:knowledge;let intel=(side==='ai'?aIntel:pIntel).find(x=>x.pos===1);return base??intel?.value??null}
-function popToken(){const value=deck.pop();knowledge=aiKnowledge=null;for(const list of [pIntel,aIntel])for(let i=list.length-1;i>=0;i--){list[i].pos--;if(list[i].pos<1)list.splice(i,1)}return value}
-function flipToken(){if(!deck.length)return;deck[deck.length-1]=1-deck.at(-1);if(knowledge!==null)knowledge=1-knowledge;if(aiKnowledge!==null)aiKnowledge=1-aiKnowledge;for(const list of [pIntel,aIntel])for(const x of list)if(x.pos===1)x.value=1-x.value}
+function popToken(){const value=deck.pop();if(value===0||value===1)buckSeen.push(buckFlipped?1-value:value);buckFlipped=false;knowledge=aiKnowledge=null;for(const list of [pIntel,aIntel])for(let i=list.length-1;i>=0;i--){list[i].pos--;if(list[i].pos<1)list.splice(i,1)}return value}
+function flipToken(){if(!deck.length)return;buckFlipped=!buckFlipped;deck[deck.length-1]=1-deck.at(-1);if(knowledge!==null)knowledge=1-knowledge;if(aiKnowledge!==null)aiKnowledge=1-aiKnowledge;for(const list of [pIntel,aIntel])for(const x of list)if(x.pos===1)x.value=1-x.value}
 function resetBuckScene(){if(buckScene){buckScene.stop=true;buckScene=null}const el=$('buckCanvas');if(el&&el.parentElement)el.remove()}
 // A perspective-projected 3D scene with procedural geometry and lighting, no imported models.
 function ensureBuckScene(){
@@ -337,7 +338,19 @@ if(lv===4){for(let j=0;j<3;j++){let x=(j-1)*rx*.65;ellipsoid(x,headY+ry*.72,-1.8
 if(lab&&lv>=3){const twitch=lv===4?Math.sin(t*.002)*.07:0;for(const side of [-1,1]){for(let j=0;j<(lv===4?3:2);j++){let y=headY+.32-j*.18;box(side*(rx*.93+j*.065),y,-1.4+lean,.07,.12,.1,lv===4?[177,42,54]:[232,103,52])}for(let j=0;j<3;j++)box(side*(.68+j*.13),2.2-j*.18+breathe+twitch,-1.65+lean,.12,.62,.16,style.bodyColor,side*.43);for(let j=0;j<4;j++)box(side*(.54+j*.10),1.16,-.57+scene.reach*.32,.065,.10,.48,[23,28,30],side*.13)}if(lv===4){ellipsoid(0,headY-.27,-1.02+lean,.14,.29,.065,[6,7,9]);for(let j=0;j<5;j++)box((j-2)*.048,headY-.10,-.95+lean,.024,.085,.035,[128,109,103]);for(let j=0;j<3;j++)box(0,headY+.26+j*.13,-1.22+lean,.035,.045,.035,[155,49,58])}}
 box(-.65*bodyScale,1.57,-1.39,.32,.65,.43,style.bodyColor,-.2);box(.65*bodyScale,1.57,-1.39+scene.reach*.55,.32,.6,.43+scene.reach*.25,style.bodyColor,.2);box(-.69*bodyScale,1.17,-.97,.28,.19,.52,style.skin,-.1);box(.65*bodyScale,1.17,-.97+scene.reach*.82,.29,.19,.52,style.skin,.18);
 // Abstract sequence device and shallow equipment trays.
-{box(0,1.24,.25,1.55,.23,.58,[65,68,63]);box(0,1.38,.25,.52,.045,.35,[122,102,68]);for(let i=0;i<8;i++){let x=(i-3.5)*.61;if(aInventory[i])box(x,1.27,-.48,.36,.14,.27,[103,81,57]);if(pInventory[i])box(x,1.27,1.27,.36,.14,.27,[104,85,62])}}
+{box(0,1.24,.25,1.55,.23,.58,[65,68,63]);box(0,1.38,.25,.52,.045,.35,[122,102,68]);
+ function prop(key,x,z,lift){const y=1.23+lift;
+  if(key==='eject'){box(x,y+.12,z,.16,.23,.16,[120,86,50]);box(x,y+.245,z,.17,.035,.17,[173,166,143]);box(x,y+.10,z+.086,.12,.09,.014,[175,123,64])}
+  else if(key==='lens'){box(x-.05,y+.04,z,.21,.07,.21,[124,116,96]);box(x-.05,y+.085,z,.15,.025,.15,[90,161,164]);box(x+.13,y+.04,z,.15,.07,.065,[53,45,35])}
+  else if(key==='surge'){box(x,y+.055,z,.28,.10,.16,[63,77,49]);box(x,y+.12,z,.13,.025,.10,[207,161,66]);for(let j=-1;j<2;j++)box(x+j*.09,y+.055,z+.095,.025,.025,.03,[183,153,96])}
+  else if(key==='restraint'){for(const off of [-.09,.09]){box(x+off,y+.08,z-.07,.13,.12,.045,[125,126,118]);box(x+off,y+.08,z+.07,.13,.12,.045,[125,126,118]);box(x+off-.06,y+.08,z,.035,.12,.14,[125,126,118]);box(x+off+.06,y+.08,z,.035,.12,.14,[125,126,118])}}
+  else if(key==='repair'){box(x,y+.085,z,.27,.16,.19,[135,117,76]);box(x,y+.17,z,.17,.025,.06,[183,57,49]);box(x,y+.18,z,.06,.025,.16,[183,57,49])}
+  else if(key==='flip'){box(x,y+.06,z,.27,.11,.17,[74,80,71]);box(x,y+.14,z,.08,.10,.07,[168,79,63]);box(x-.075,y+.13,z,.035,.035,.04,[139,185,105])}
+  else if(key==='borrow'){box(x,y+.04,z,.21,.07,.21,[102,103,112],.28);box(x,y+.085,z,.12,.025,.12,[164,109,187],.28)}
+  else if(key==='receiver'){box(x,y+.08,z,.25,.15,.16,[56,65,72]);box(x,y+.17,z,.16,.025,.09,[99,160,153]);box(x+.08,y+.19,z-.055,.025,.12,.025,[143,139,124])}
+  else if(key==='serum'){box(x,y+.12,z,.115,.23,.115,[98,146,102]);box(x,y+.255,z,.09,.06,.09,[159,143,113]);box(x,y+.09,z+.06,.08,.055,.014,[204,191,125])}
+ }
+ for(let i=0;i<8;i++){const k=i%4,x=(i<4?-1:1)*(1.32+(k%2)*.62),z=Math.floor(k/2)*.45;box(x,1.183,-.7+z,.52,.045,.38,[49,40,31]);box(x,1.183,1.06+z,.52,.045,.38,[49,40,31]);for(const [side,item,depth] of [['ai',aInventory[i],-.7+z],['player',pInventory[i],1.06+z]])if(item){const lift=buckDropping&&newBuckSlots[side].has(i)?Math.max(0,1-(t-buckDropStarted-k*95-(side==='ai'?80:0))/700)*.8:0;prop(item,x,depth,lift)}}}
 faces.sort((a,b)=>b.z-a.z);for(const q of faces){ctx.beginPath();q.p.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle='rgb('+q.col.join(',')+')';ctx.fill();ctx.strokeStyle='rgba(0,0,0,.22)';ctx.lineWidth=.5;ctx.stroke()}
 const fog=ctx.createRadialGradient(w*.5,h*.37,h*.10,w*.5,h*.55,h*.7);fog.addColorStop(0,'#0000');fog.addColorStop(.75,'#0002');fog.addColorStop(1,lab?'#0009':'#000c');ctx.fillStyle=fog;ctx.fillRect(0,0,w,h)
 }
@@ -348,9 +361,9 @@ tip.replaceChildren();const title=document.createElement('strong'),desc=document
 if(active&&side==='player'&&!usableBuck(key,side)){const note=document.createElement('span');note.className='hover-note';note.textContent=disabledReason(key,side);tip.append(note)}
 tip.hidden=false;const rect=anchor.getBoundingClientRect(),size=tip.getBoundingClientRect(),vw=document.documentElement.clientWidth,vh=document.documentElement.clientHeight;tip.style.left=Math.max(8,Math.min(vw-size.width-8,rect.left+rect.width/2-size.width/2))+'px';tip.style.top=(rect.top-size.height-9>=8?rect.top-size.height-9:Math.min(vh-size.height-8,rect.bottom+9))+'px'
 }
-function slotButton(k,i,side){const b=document.createElement('button');b.className='slot'+(!k?' empty':'')+(side==='player'&&selectedSlot===i?' selected':'');const number=document.createElement('span'),icon=document.createElement('span'),name=document.createElement('span');number.className='slot-no';number.textContent=i+1;icon.className='slot-icon';icon.textContent=k?items[k].icon:'·';name.className='slot-name';name.textContent=k?items[k].name:'Empty';b.append(number,icon,name);b.setAttribute('aria-label',(side==='ai'?'Opponent ':'Your ')+'slot '+(i+1)+': '+(k?items[k].name:'Empty'));b.disabled=!active||locked||turnSide!=='player'||!k||(side==='ai'&&(!borrowMode||k==='borrow'||!usableBuck(k,'player')));if(side==='ai'&&!b.disabled)b.className+=' can-steal';b.onclick=side==='player'?()=>chooseSlot(i):()=>borrowSlot(i);const wrap=document.createElement('div');wrap.className='slot-wrap';wrap.append(b);if(k){wrap.addEventListener('pointerenter',()=>showItemHover(wrap,k,side));wrap.addEventListener('pointerleave',hideItemHover);b.addEventListener('focus',()=>showItemHover(wrap,k,side));b.addEventListener('blur',hideItemHover);b.setAttribute('aria-describedby','itemHover')}return wrap}
+function slotButton(k,i,side){const b=document.createElement('button');b.className='slot'+(!k?' empty':'')+(side==='player'&&selectedSlot===i?' selected':'');const number=document.createElement('span'),icon=document.createElement('span'),name=document.createElement('span');number.className='slot-no';number.textContent=i+1;icon.className='slot-icon';icon.textContent=k?items[k].icon:'·';name.className='slot-name';name.textContent=k?items[k].name:'Empty';b.append(number,icon,name);b.setAttribute('aria-label',(side==='ai'?'Opponent ':'Your ')+'slot '+(i+1)+': '+(k?items[k].name:'Empty'));b.disabled=!active||locked||turnSide!=='player'||!k||(side==='ai'&&(!borrowMode||k==='borrow'||!usableBuck(k,'player')));if(side==='ai'&&!b.disabled)b.className+=' can-steal';b.onclick=side==='player'?()=>chooseSlot(i):()=>borrowSlot(i);const wrap=document.createElement('div');wrap.className='slot-wrap'+(buckDropping&&k&&newBuckSlots[side].has(i)?' supply-drop':'');wrap.style.animationDelay=((i%4)*95+(side==='ai'?80:0))+'ms';wrap.append(b);if(k){wrap.addEventListener('pointerenter',()=>showItemHover(wrap,k,side));wrap.addEventListener('pointerleave',hideItemHover);b.addEventListener('focus',()=>showItemHover(wrap,k,side));b.addEventListener('blur',hideItemHover);b.setAttribute('aria-describedby','itemHover')}return wrap}
 function renderBuck(){hideItemHover();renderOdds();
-ensureBuckScene();const v=$('visual');v.innerHTML='<div class="hud"><div class="health"><span>YOU</span><div class="pips" id="youPips"></div><div class="recovery" id="youRecovery"></div></div><div class="health"><span>DEALER</span><div class="pips" id="aiPips"></div><div class="recovery" id="aiRecovery"></div></div></div><div class="buck-action-tag" id="buckTag" hidden></div><div class="opponent-inventory"><div class="inventory-heading"><span>Opponent supplies</span><span id="enemyCount"></span></div><div class="inventory-grid" id="enemyTray"></div></div><div class="buck-panel"><div class="buck-device" id="device"><div class="device-indicator" id="indicator">?</div></div><div class="buck-sequence" id="deck"></div><div class="buck-round-info" id="duelInfo"></div><div class="inventory-wrap"><div class="inventory-heading"><span>Your inventory</span><span id="playerCount"></span></div><div class="inventory-grid" id="buckTray"></div><div class="inventory-detail" id="itemDetail"></div></div></div>';
+ensureBuckScene();const v=$('visual');v.innerHTML='<div class="hud"><div class="health"><span>YOU</span><div class="pips" id="youPips"></div><div class="recovery" id="youRecovery"></div></div><div class="health"><span>DEALER</span><div class="pips" id="aiPips"></div><div class="recovery" id="aiRecovery"></div></div></div><div class="buck-action-tag" id="buckTag" hidden></div><div class="opponent-inventory"><div class="inventory-heading"><span>Opponent supplies</span><span id="enemyCount"></span></div><div class="inventory-grid table-slots" id="enemyTray"></div></div><div class="buck-panel"><div class="buck-device" id="device"><div class="device-indicator" id="indicator">?</div></div><div class="buck-sequence" id="deck"></div><div class="buck-round-info" id="duelInfo"></div><div class="inventory-wrap"><div class="inventory-heading"><span>Your inventory</span><span id="playerCount"></span></div><div class="inventory-grid table-slots" id="buckTray"></div><div class="inventory-detail" id="itemDetail"></div></div></div>';
 updateHealth();$('enemyCount').textContent=aInventory.filter(Boolean).length+' / 8';$('playerCount').textContent=pInventory.filter(Boolean).length+' / 8';
 for(let i=0;i<8;i++){$('buckTray').append(slotButton(pInventory[i],i,'player'));$('enemyTray').append(slotButton(aInventory[i],i,'ai'))}
 // Only display information earned from items; never render one marker per remaining shot.
@@ -374,12 +387,12 @@ function ruleWait(ms){return new Promise(resolve=>{let done=false;const end=()=>
 async function buckRoundIntro(first=false){
 lockActions();buttons([]);sceneAction='';controls('Round briefing','Read the rules and new supplies before proceeding.');stageState('ROUND BRIEFING',true);callout('');
 if(first){resetBuck();pInventory=freshSlots();aInventory=freshSlots();deck=[];renderBuck();overlay('THE INVENTORY','Five lives. A hidden sequence. Eight supply slots.','THE RULES');const inner=$('cinematic').children[0],rules=document.createElement('div');rules.className='rules-list';for(const text of ['Select an item to inspect its effect, then choose Use. Unused supplies carry over. The first drop awards 1–3 items; later drops award 1–4, filling only empty slots.','Shot counts and types are hidden. A safe self-target earns another move; other results pass the turn. Hazards cost a life; the Surge chip can increase damage.','Five lives maximum. Once below three, you can never recover lives during that match.']){const e=document.createElement('div');e.textContent=text;rules.append(e)}inner.append(rules);say('Read the rules.','The briefing lasts 13 seconds, or Continue when ready.');tone(55,1.7,.10,'sine',36);await ruleWait(13000)}
-pIntel=[];aIntel=[];knowledge=aiKnowledge=null;buckResult='';selectedSlot=-1;borrowMode=false;
+pIntel=[];aIntel=[];knowledge=aiKnowledge=null;buckSeen=[];buckFlipped=false;newBuckSlots={player:new Set(),ai:new Set()};buckResult='';selectedSlot=-1;borrowMode=false;
 const mix=makeBuckMix();deck=shuffle([...mix]);const supplyCount=1+Math.floor(Math.random()*(first?3:4));let got=supply('player',supplyCount,first),bot=supply('ai',supplyCount,first);
 renderBuck();stageState('ROUND '+round+' LOADING',true);const title='ROUND '+round;say(title+' · Supplies delivered.','Supply roll: '+supplyCount+' each, limited by available slots.');log(title+' · '+riskText());log('You receive '+(got.map(k=>items[k].name).join(', ')||'no new supplies (inventory full)')+'.');
 overlay(title,riskText()+' · Supply roll: '+supplyCount+' each. '+(got.length?got.length+' new supplies delivered to you.':'Your inventory is full.'),'SUPPLY DROP',got.map(k=>items[k].name),null);tone(76,1.2,.08,'triangle',45);await ruleWait(7500);
 stageState('COUNTDOWN',true);for(let i=3;i>0;i--){overlay('SEQUENCE SEALED','Order is hidden. The inventory is ready.',title,[],null,i);tone(140,.20,.07,'sine',62);await sleep(900)}
-overlay('BEGIN','The sequence is live.',title);tone(238,.55,.075,'triangle',74);await sleep(750);$('cinematic').className='cinematic exit';await sleep(650);$('cinematic').hidden=true;$('cinematic').className='cinematic';renderBuck();log(title+' begins.')
+overlay('BEGIN','The sequence is live.',title);tone(238,.55,.075,'triangle',74);await sleep(750);$('cinematic').className='cinematic exit';await sleep(650);$('cinematic').hidden=true;$('cinematic').className='cinematic';buckDropping=true;buckDropStarted=performance.now();renderBuck();tone(150,.12,.065,'triangle',52);await sleep(1100);buckDropping=false;newBuckSlots={player:new Set(),ai:new Set()};log(title+' begins.')
 }
 async function buckReload(){if(!active||deck.length)return;round++;await buckRoundIntro(false)}
 async function activateBuck(side,key){
@@ -397,11 +410,24 @@ say(items[key].name.toUpperCase(),info);if(!ai||!['lens','receiver'].includes(ke
 }
 async function confirmSlot(i){const key=pInventory[i];if(!active||locked||turnSide!=='player'||!usableBuck(key,'player'))return;if(key==='borrow'){borrowMode=true;renderBuck();buckButtons();return}lockActions();pInventory[i]=null;selectedSlot=-1;await activateBuck('player',key);if(!active)return;await buckReload();buckTurn()}
 async function borrowSlot(i){if(!active||locked||!borrowMode||pInventory[selectedSlot]!=='borrow')return;const key=aInventory[i];if(!key||key==='borrow'||!usableBuck(key,'player'))return;lockActions();pInventory[selectedSlot]=null;aInventory[i]=null;selectedSlot=-1;borrowMode=false;stageState('OVERRIDE',true);say('Item acquired: '+items[key].name,'Activating it immediately.');log('You acquire an opposing '+items[key].name+'.');renderBuck();buckTag('OVERRIDE · '+items[key].name);await sleep(1400);await activateBuck('player',key);if(!active)return;await buckReload();buckTurn()}
+// Original synthesized effects: quiet mechanical tick versus a brief low, noisy impact.
+function buckShotSound(hazard){
+ if(!sound||!audio)return;
+ try{const t=audio.currentTime, len=hazard?.28:.035,buf=audio.createBuffer(1,Math.max(1,Math.round(audio.sampleRate*len)),audio.sampleRate),data=buf.getChannelData(0);
+ for(let i=0;i<data.length;i++){const x=i/data.length;data[i]=(Math.random()*2-1)*Math.exp(-x*(hazard?9:12))}
+ const n=audio.createBufferSource(),g=audio.createGain(),filter=audio.createBiquadFilter();n.buffer=buf;filter.type=hazard?'lowpass':'highpass';filter.frequency.value=hazard?1250:1800;g.gain.value=hazard?.59:.10;n.connect(filter);filter.connect(g);g.connect(master||audio.destination);n.start(t);n.stop(t+len);
+ tone(hazard?115:850,hazard?.24:.032,hazard?.20:.045,'sine',hazard?35:290);
+ }catch{tone(hazard?110:750,hazard?.2:.035,hazard?.20:.035,'triangle',hazard?35:280)}
+}
+async function buckBlackout(hazard){
+ let shade=$('buckBlackout');if(!shade){shade=document.createElement('div');shade.id='buckBlackout';shade.className='buck-blackout';shade.setAttribute('aria-hidden','true');document.body.append(shade)}
+ shade.hidden=false;hideItemHover();buckShotSound(hazard);await sleep(hazard?820:560);shade.hidden=true;
+}
 async function buckResolve(side,target){
 let ai=side==='ai',toAI=(ai&&target==='self')||(!ai&&target==='opponent'),who=ai?'Dealer':'You',targetLabel=toAI?'the dealer':'you';sceneAction='ACT';moveCue(ai?'OPPONENT SELECTS':'YOU SELECT',targetLabel,'◎');stageState(ai?'OPPONENT SELECTS':'TARGET SELECTED',true);say(who+(ai?' selects ':' select ')+targetLabel+'.','Wait for the reveal.');log(who+(ai?' selects ':' select ')+targetLabel+'.');buckTag((ai?'OPPONENT':'YOU')+' → '+targetLabel.toUpperCase());await sleep(ai?1550:600);sceneAction='AIM';const d=$('device');d.className='buck-device '+(toAI?'point-enemy':'point-you');stageState('RESOLVING',true);tone(88,.28,.05,'triangle',55);await sleep(ai?2350:1500);
-const result=popToken(),boost=ai?aBoost:pBoost;if(ai)aBoost=false;else pBoost=false;buckResult=result===1?'!':'○';moveCue(typeName(result),result===1?'Hazard confirmed':'Safe result',buckResult,result===1);$('indicator').textContent=buckResult;d.className='buck-device '+(result===1?'hazard':'safe');let info;
-if(result===1){let damage=boost?2:1;takeDamage(toAI?'ai':'player',damage);info=(toAI?'Opponent loses ':'You lose ')+damage+' '+(damage===1?'life.':'lives.');if(toAI?aiRecoveryLocked:playerRecoveryLocked)info+=' Recovery locked below three.';hitFX('hit')}
-else{info='No damage.'+(target==='self'?' '+who+(ai?' retains':' retain')+' the turn.':'');hitFX('safe')}
+const result=popToken(),boost=ai?aBoost:pBoost;if(ai)aBoost=false;else pBoost=false;await buckBlackout(result===1);buckResult=result===1?'!':'○';moveCue(typeName(result),result===1?'Hazard confirmed':'Safe result',buckResult,result===1);$('indicator').textContent=buckResult;d.className='buck-device '+(result===1?'hazard':'safe');let info;
+if(result===1){let damage=boost?2:1;takeDamage(toAI?'ai':'player',damage);info=(toAI?'Opponent loses ':'You lose ')+damage+' '+(damage===1?'life.':'lives.');if(toAI?aiRecoveryLocked:playerRecoveryLocked)info+=' Recovery locked below three.';$('stage').classList.remove('shake');void $('stage').offsetWidth;$('stage').classList.add('shake')}
+else{info='No damage.'+(target==='self'?' '+who+(ai?' retains':' retain')+' the turn.':'')}
 say(typeName(result),info);log(who+' · '+typeName(result)+' · '+info);updateHealth();stageState('RESULT REVEALED');buckTag(typeName(result));await sleep(ai?2300:1800);sceneAction='';buckResult='';renderBuck();if(hp<=0||enemy<=0){finish(enemy<=0);return false};return result===0&&target==='self'
 }
 async function buckAdvance(next){
@@ -413,15 +439,41 @@ next=await buckAI();if(!active)return;
 }
 }
 async function buckPlayerMove(target){if(!active||locked||turnSide!=='player')return;lockActions();selectedSlot=-1;borrowMode=false;history.push(target);save('nlHistory',history.slice(-100));const keep=await buckResolve('player',target);if(active)await buckAdvance(keep?'player':'ai')}
-function chooseAIItem(){
-let risk=deck.filter(x=>x===1).length/deck.length,known=currentKnowledge('ai'),available=k=>aInventory.includes(k)&&usableBuck(k,'ai');
-if(available('repair')&&enemy<5)return 'repair';if(available('serum')&&enemy===3&&lv>=2)return 'serum';if(available('lens')&&known===null&&risk>0&&risk<1)return 'lens';if(available('receiver')&&lv>=2&&known===null&&deck.length>2)return 'receiver';if(available('flip')&&known===0&&lv>=2&&hp<=2)return 'flip';if(available('surge')&&(known===1||risk===1||lv>=3&&risk>=.6))return 'surge';if(available('restraint')&&lv>=1&&!pSkip)return 'restraint';if(available('eject')&&deck.length>1&&known===0&&lv>=3&&Math.random()<.3)return 'eject';if(available('borrow')&&lv>=2&&pInventory.some(k=>k&&k!=='borrow'&&usableBuck(k,'ai')&&['repair','lens','surge','restraint'].includes(k)))return 'borrow';return null
+// Bayesian estimate from the public reveals and the known round-generation rules.
+function buckRiskEstimate(){
+ const n=buckSeen.length;let weight=0,sum=0;
+ for(let total=4;total<=(round===1?6:9);total++)for(let h=1;h<total;h++){
+  if(total<=n)continue;let a=h,b=total-h,w=1/(total-1);
+  for(const v of buckSeen){const count=v?a:b;if(count<=0){w=0;break}w*=count/(a+b);if(v)a--;else b--}
+  if(w>0){weight+=w;sum+=w*a/(a+b)}
+ }
+ const risk=weight?sum/weight:.5;return buckFlipped?1-risk:risk
 }
+function scoreAIItem(key){
+ if(!usableBuck(key,'ai')||key==='borrow')return 0;
+ const known=currentKnowledge('ai'),r=known===null?buckRiskEstimate():known,unknown=known===null,lethal=hp<=(aBoost?2:1);
+ switch(key){
+ case 'repair':return enemy===3?13:10;
+ case 'serum':return enemy===3&&!aInventory.includes('repair')&&hp>=3?4.2:0;
+ case 'lens':return unknown?8.8:0;
+ case 'receiver':return unknown?4.8:2.7;
+ case 'flip':return known===0&&lethal?12:known===0&&aBoost?8:unknown&&r<.22&&hp<=1?5.5:0;
+ case 'surge':return !aBoost&&hp>1?(known===1?10:r>=.68?6:0):0;
+ case 'restraint':return !pSkip?(known===1?7.2:unknown&&r>=.35?5.7:0):0;
+ case 'eject':return aBoost&&known===0?6.5:0;
+ default:return 0}
+}
+function bestBorrowOption(){return pInventory.map((k,i)=>({k,i,score:k&&k!=='borrow'?scoreAIItem(k):0})).filter(o=>o.score>0).sort((a,b)=>b.score-a.score)[0]}
+function chooseAIItem(){
+ let options=aInventory.filter(Boolean).map(k=>({k,score:k==='borrow'?(bestBorrowOption()?.score||0)+(bestBorrowOption()?1.1:0):scoreAIItem(k)}));
+ options.sort((a,b)=>b.score-a.score);return options[0]?.score>=4?options[0].k:null
+}
+function chooseBuckTarget(){const known=currentKnowledge('ai');if(known!==null)return known===1?'opponent':'self';const p=buckRiskEstimate();
+ const threshold=enemy<=2?.18:hp<=(aBoost?2:1)?.25:pSkip?.46:.39;return p>=threshold?'opponent':'self'}
 async function buckAI(){
 turnSide='ai';lockActions();sceneAction='';selectedSlot=-1;borrowMode=false;stageState('OPPONENT THINKING',true);say('Dealer considers its inventory.',riskText());callout('“Let me see.”');buckTag('OPPONENT THINKING');await sleep(rnd(2550,3400));
-for(let n=0;n<(lv>=3?2:1);n++){const key=chooseAIItem();if(!key)break;let i=aInventory.indexOf(key);aInventory[i]=null;if(key==='borrow'){const options=pInventory.map((k,i)=>({k,i})).filter(o=>o.k&&o.k!=='borrow'&&usableBuck(o.k,'ai'));options.sort((a,b)=>['repair','lens','surge','restraint','receiver','eject','flip','serum'].indexOf(a.k)-['repair','lens','surge','restraint','receiver','eject','flip','serum'].indexOf(b.k));const o=options[0];if(!o)break;pInventory[o.i]=null;say('Opponent uses Override.','It takes '+items[o.k].name+' from your inventory.');log('Opponent takes your '+items[o.k].name+'.');renderBuck();buckTag('OPPONENT OVERRIDE');await sleep(1850);await activateBuck('ai',o.k)}else await activateBuck('ai',key);if(!active)return 'player';await buckReload()}
-const risk=deck.filter(x=>x===1).length/deck.length,known=currentKnowledge('ai');let target;
-if(known!==null)target=known===1?'opponent':'self';else if(lv>0&&risk===1)target='opponent';else if(lv>0&&risk===0)target='self';else target=Math.random()<(lv===0?.55:risk>=.5?.65+lv*.075:.24+lv*.08)?'opponent':'self';
+for(let n=0;n<3;n++){const key=chooseAIItem();if(!key)break;let i=aInventory.indexOf(key);aInventory[i]=null;if(key==='borrow'){const o=bestBorrowOption();if(!o)break;pInventory[o.i]=null;say('Opponent uses Override.','It takes '+items[o.k].name+' from your inventory.');log('Opponent takes your '+items[o.k].name+'.');renderBuck();buckTag('OPPONENT OVERRIDE');await sleep(1850);await activateBuck('ai',o.k)}else await activateBuck('ai',key);if(!active)return 'player';await buckReload()}
+const target=chooseBuckTarget();
 stageState('OPPONENT DECIDING',true);say('Dealer chooses a target.','Its move will be shown before resolving.');await sleep(1500);const keep=await buckResolve('ai',target);return keep?'ai':'player'
 }
 document.addEventListener('keydown',e=>{if(e.repeat||!active||locked||game!=='Buckshot'||turnSide!=='player'||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;const k=Number(e.key);if(Number.isInteger(k)&&k>=1&&k<=8){if(borrowMode)borrowSlot(k-1);else chooseSlot(k-1)}});
