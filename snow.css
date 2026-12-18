@@ -1,0 +1,6 @@
+
+.nl-snow{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:99990;contain:strict}
+.nl-snow i{position:absolute;top:-12px;left:var(--x);width:var(--s);height:var(--s);border-radius:50%;background:#e9f4ff;opacity:var(--o);box-shadow:0 0 4px #d8eafa55;animation:nlSnowFall var(--d) var(--delay) linear infinite;pointer-events:none}
+@keyframes nlSnowFall{0%{transform:translate3d(0,-15px,0)}45%{transform:translate3d(calc(var(--drift) * .42),45vh,0)}100%{transform:translate3d(var(--drift),calc(100vh + 24px),0)}}
+@media(max-width:600px){.nl-snow i:nth-child(3n){display:none}}
+@media(prefers-reduced-motion:reduce){.nl-snow{display:none}}
