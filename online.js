@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id), config=window.NO_LUCK_CONFIG;
-let client,session=null,room=null,register=false,busy=false,polling=false,sort='credits',introRound=null,pollTimer=null,loginEpoch=0;
+let client,session=null,room=null,register=false,busy=false,polling=false,sort='credits',introRound=null,pollTimer=null,loginEpoch=0,pollQuiet=0,pollFailures=0;
 const info={Lens:'View the current chamber outcome privately.',Forecast:'Privately forecast the next outcome.',Eject:'Discard the current chamber outcome without applying damage.',Purge:'Discard the current outcome.',Saw:'Double the harm of your next hazard shot this turn.',Amplifier:'Double the harm of your next hazard this turn.',Cuffs:'Opponent skips their next turn.',Jam:'Opponent skips their next turn.',Heal:'Restore one charge. Cannot heal below three or above the cap.',Stabilizer:'Restore one stability charge, up to the round cap.',Invert:'Flip safe and hazard outcomes.',Phase:'Flip safe and hazard outcomes. Anomalies are unaffected.'};
 const icon={Lens:'◉',Forecast:'◉',Eject:'↯',Purge:'↯',Saw:'▰',Amplifier:'▰',Cuffs:'⛓',Jam:'⛓',Heal:'✚',Stabilizer:'✚',Invert:'⇄',Phase:'⇄'};
 function message(id,text){$(id).textContent=text??''}
@@ -16,15 +16,15 @@ $('signout').onclick=async()=>{try{const {error}=await client.auth.signOut();if(
 let announced=null;
 const modes={blackjack:'BLACKJACK',buckshot:'BUCKSHOT',experiment:'THE EXPERIMENT'};
 async function gr(action,payload={}){const {data,error}=await client.rpc('nl_group',{action,payload});if(error)throw error;return data}
-async function enter(s){if(session?.user?.id===s?.user?.id&&session&&s)return;const epoch=++loginEpoch;session=s;room=null;introRound=null;announced=null;clearTimeout(pollTimer);$('roundOverlay').hidden=true;$('resultOverlay').hidden=true;
+async function enter(s){if(session?.user?.id===s?.user?.id&&session&&s)return;const epoch=++loginEpoch;session=s;room=null;pollQuiet=0;pollFailures=0;introRound=null;announced=null;clearTimeout(pollTimer);$('roundOverlay').hidden=true;$('resultOverlay').hidden=true;
  if(!s){show('auth');return}
  show('lobby');message('lobbyStatus','Loading profile…');try{await profile();if(epoch!==loginEpoch)return;const resumed=await gr('resume');if(epoch!==loginEpoch)return;if(resumed)setRoom(resumed);else await leaderboard();message('lobbyStatus','');schedulePoll()}catch(e){message('lobbyStatus',errorText(e))}
 }
-function schedulePoll(){clearTimeout(pollTimer);if(!session||!room||['finished','cancelled'].includes(room.state)||document.hidden)return;pollTimer=setTimeout(async()=>{try{await poll()}finally{schedulePoll()}},room.state==='waiting'?3500:room.your_turn?5000:2200)}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll().finally(schedulePoll)}else clearTimeout(pollTimer)});
-async function poll(){if(!session||!room||busy||polling||document.hidden||['finished','cancelled'].includes(room.state))return;polling=true;try{const m=await gr('get',{id:room.id});if(session&&room?.id===m?.id&&!busy&&m.version>=room.version){const old=room.state;setRoom(m);if(old!==m.state)await profile()}}catch(e){message('matchStatus','Connection interrupted. Retrying… '+errorText(e))}finally{polling=false}}
+function schedulePoll(){clearTimeout(pollTimer);if(!session||!room||['finished','cancelled'].includes(room.state)||document.hidden)return;pollTimer=setTimeout(async()=>{try{await poll()}finally{schedulePoll()}},Math.min(15000,(room.state==='waiting'?4000:room.your_turn?5000:2400)+Math.min(4,pollQuiet)*650+Math.min(4,pollFailures)*1800))}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollQuiet=0;poll().finally(schedulePoll)}else clearTimeout(pollTimer)});
+async function poll(){if(!session||!room||busy||polling||document.hidden||['finished','cancelled'].includes(room.state))return;polling=true;try{const m=await gr('get',{id:room.id});pollFailures=0;if(session&&room?.id===m?.id&&!busy&&m.version>=room.version){const old=room.state;if(m.version===room.version&&m.state===old){pollQuiet++;return}pollQuiet=0;setRoom(m);if(old!==m.state)await profile()}}catch(e){pollFailures++;message('matchStatus','Connection interrupted. Retrying… '+errorText(e))}finally{polling=false}}
 async function backLobby(){room=null;introRound=null;announced=null;$('roundOverlay').hidden=true;$('resultOverlay').hidden=true;show('lobby');await Promise.all([leaderboard(),profile()])}
-async function command(action,payload={}){if(busy)return;busy=true;renderControls();message(room?'matchStatus':'lobbyStatus','');try{const m=await gr(action,payload);if(m)setRoom(m);else await backLobby();await profile()}catch(e){message(room?'matchStatus':'lobbyStatus',errorText(e))}finally{busy=false;renderControls();schedulePoll()}}
+async function command(action,payload={}){if(busy)return;pollQuiet=0;pollFailures=0;busy=true;renderControls();message(room?'matchStatus':'lobbyStatus','');try{const m=await gr(action,payload);if(m)setRoom(m);else await backLobby();await profile()}catch(e){message(room?'matchStatus':'lobbyStatus',errorText(e))}finally{busy=false;renderControls();schedulePoll()}}
 $('hostRoom').onclick=()=>command('create',{mode:$('hostMode').value});
 $('joinForm').onsubmit=e=>{e.preventDefault();command('join',{code:$('invite').value.trim()})};
 $('refreshBoard').onclick=leaderboard;$('byCredits').onclick=()=>{sort='credits';$('byCredits').classList.add('primary');$('byWins').classList.remove('primary');leaderboard()};$('byWins').onclick=()=>{sort='wins';$('byWins').classList.add('primary');$('byCredits').classList.remove('primary');leaderboard()};
