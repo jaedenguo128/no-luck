@@ -1,9 +1,10 @@
 
 'use strict';
-const $=id=>document.getElementById(id),games=['Blackjack','Texas Hold’em','Roulette','Buckshot','The Experiment'],descriptions={'Texas Hold’em':'Two private cards, five community cards. Check, bet, call, raise or fold across four betting streets. Best five-card hand wins.',Blackjack:'Beat the dealer without going over 21. Server-verified wins and points count on your account.',Roulette:'Choose red or black. Server-verified wins and points count on your account.',Buckshot:'Five lives, eight inventory slots. Collect supplies each round. Recovery locks below three lives. Unranked practice.', 'The Experiment':'A five-phase psychological horror trial. Manage lives, stability, equipment and evidence. Complex and unforgiving. Unranked practice.'},profits=[.5,1,1.5,2.5,4],losses=[1.5,1,.75,.5,1.25],red=new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]),order=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26],tau=Math.PI*2;
+const $=id=>document.getElementById(id),games=['Blackjack','Texas Hold’em','Roulette','Buckshot'],descriptions={'Texas Hold’em':'Two private cards, five community cards. Check, bet, call, raise or fold across four betting streets. Best five-card hand wins.',Blackjack:'Beat the dealer without going over 21. Server-verified wins and points count on your account.',Roulette:'Choose red or black. Server-verified wins and points count on your account.',Buckshot:'Five lives, eight inventory slots. Collect supplies each round. Recovery locks below three lives. Unranked practice.'},profits=[.5,1,1.5,2.5,4],losses=[1.5,1,.75,.5,1.25],red=new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]),order=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26],tau=Math.PI*2;
 const get=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}},save=(key,val)=>{try{localStorage.setItem(key,JSON.stringify(val))}catch{}},shuffle=a=>{for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a},sleep=ms=>new Promise(r=>setTimeout(r,ms)),rnd=(min,max)=>min+Math.random()*(max-min),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 let accountStats=null,serverRound=null;let money=Number(get('nlMoney',1000)),history=get('nlHistory',[]);if(!Number.isFinite(money)||money<0)money=1000;if(!Array.isArray(history))history=[];
-let game='Blackjack',active=false,locked=false,w=0,lv=1,deck=[],hand=[],dealer=[],hp=3,enemy=3,stock={},aiStock={},turnSide='player',round=1,knowledge=null,aiKnowledge=null,token=0,angle=0,ballAngle=0,ballRadius=0,ballVisible=false,rouletteLast=null,audio=null,sound=false,ambient=null,musicTimer=null,master=null,musicBeat=0,soundPreference=get('nlSound',true),phase='idle',playerRecoveryLocked=false,aiRecoveryLocked=false,playerShield=false,aiShield=false;
+const lv=1; // Fixed Normal difficulty
+let game='Blackjack',active=false,locked=false,w=0,deck=[],hand=[],dealer=[],hp=3,enemy=3,stock={},aiStock={},turnSide='player',round=1,knowledge=null,aiKnowledge=null,token=0,angle=0,ballAngle=0,ballRadius=0,ballVisible=false,rouletteLast=null,audio=null,sound=false,ambient=null,musicTimer=null,master=null,musicBeat=0,soundPreference=get('nlSound',true),phase='idle',playerRecoveryLocked=false,aiRecoveryLocked=false,playerShield=false,aiShield=false;
 const wallet=()=>{$('wallet').textContent=accountStats?accountStats.credits.toLocaleString()+' PTS · '+accountStats.wins.toLocaleString()+' WINS':'Loading account…';save('nlMoney',money);$('practiceBudget').hidden=!isDuel();$('practiceBudget').textContent='Unranked practice budget: '+money.toLocaleString();};
 function log(s){const e=document.createElement('div');e.textContent=s;$('log').prepend(e);while($('log').children.length>8)$('log').lastElementChild.remove()}
 function say(s,d=''){$('status').textContent=s;$('detail').textContent=d}
@@ -12,8 +13,8 @@ function callout(s){$('callout').textContent=s}
 function buttons(items){$('actions').replaceChildren();for(const [label,desc,fn,cls] of items){const b=document.createElement('button'),title=document.createElement('b'),sub=document.createElement('small');title.textContent=label;sub.textContent=desc||'';b.append(title);if(desc)b.append(sub);b.className=cls||'';b.addEventListener('click',fn);$('actions').append(b)}}
 function controls(title,hint=''){$('controlTitle').textContent=title;$('controlHint').textContent=hint}
 function lockActions(){locked=true;const btray=$('buckTray');if(btray)for(const b of btray.querySelectorAll('button'))b.disabled=true;const etray=$('enemyTray');if(etray)for(const b of etray.querySelectorAll('button'))b.disabled=true;for(const b of $('actions').querySelectorAll('button'))b.disabled=true;const tray=$('tray');if(tray)for(const b of tray.querySelectorAll('button'))b.disabled=true}
-function setBusy(on){$('actions').dataset.inRound=on?'yes':'no';$('start').disabled=on||(!isDuel()&&!accountStats);$('bet').disabled=on;$('level').disabled=on||!isDuel();for(const b of $('nav').querySelectorAll('button'))b.disabled=on}
-function isDuel(){return game==='Buckshot'||game==='The Experiment'}
+function setBusy(on){$('actions').dataset.inRound=on?'yes':'no';$('start').disabled=on||(!isDuel()&&!accountStats);$('bet').disabled=on;for(const b of $('nav').querySelectorAll('button'))b.disabled=on}
+function isDuel(){return game==='Buckshot'}
 function tone(freq=150,seconds=.15,volume=.07,type='sine',end=freq){if(!sound||!audio)return;const t=audio.currentTime,o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,end),t+seconds);g.gain.setValueAtTime(volume,t);g.gain.exponentialRampToValueAtTime(.001,t+seconds);o.connect(g);g.connect(master||audio.destination);o.start(t);o.stop(t+seconds+.01)}
 function updateAmbient(){
 if(ambient){for(const o of ambient){try{o.stop();o.disconnect()}catch{}}ambient=null}
@@ -25,21 +26,8 @@ musicBeat=0;musicTimer=setInterval(musicTick,60000/(currentBPM()*4));
 }
 function musicTick(){
 if(!sound||!audio||!isDuel()||document.hidden)return;const beat=musicBeat++, suspense=phase.includes('ROUND')||phase.includes('BRIEFING')||phase.includes('LOADING')||phase.includes('COUNTDOWN'),intense=game==='Buckshot'&&active&&!suspense,critical=game==='Buckshot'&&active&&(hp<=2||enemy<=2);
-if(game==='The Experiment'){
-const step=beat%16,urgent=active&&(expStability<35||hp===1),bass=[43.65,43.65,51.91,41.20,43.65,58.27,38.89,41.20],root=bass[Math.floor(beat/2)%8];
-if(!active){if(step===0)tone(55,.8,.035,'triangle',43.65);return}
-if(step%4===0)tone(125,.22,urgent?.18:.135,'sine',39);
-if(step%8===4||step%8===6){tone(183,.095,.045,'triangle',68);tone(385,.05,.016,'square',145)}
-if(step%2===0)tone(root,.23,.07,'triangle',root*.95);
-if(step%2===1&&lv>=1)tone(680+(step%4)*90,.028,.014,'square',280);
-if(step===3||step===11||urgent&&step%4===3)tone(100,.12,.075,'sine',39);
-if(lv>=2&&step%4===2)tone([146.83,155.56,116.54,130.81][Math.floor(step/4)],.14,.035,'triangle',80);
-if(lv>=3&&step%4===3)tone(392,.09,.018,'square',95);
-if(lv===4&&step===15){tone(293.66,.22,.036,'triangle',138.59);tone(277.18,.24,.026,'sine',123.47)}
-if(suspense&&step===0)tone(65.41,.7,.04,'sine',33);return;
-}
 if(intense){const pattern=[55,55,65.41,55,51.91,55,73.42,65.41];if(beat%4===0)tone(103,.22,.13,'sine',39);if(beat%4===2)tone(132,.09,.035,'triangle',49);if(beat%2===0)tone(pattern[Math.floor(beat/2)%pattern.length],.18,.055,'triangle',pattern[Math.floor(beat/2)%pattern.length]*.98);if(beat%8===6)tone(196,.12,.028,'square',130);if(critical&&beat%2===1)tone(91,.1,.041,'sine',41);}
-else{if(game==='The Experiment'&&active&&!suspense&&beat%4===0)tone(expStability<35?97:73,.2,.065,'sine',35);if(game==='The Experiment'&&active&&!suspense&&lv>=2&&beat%2===1)tone([73.42,65.41,82.41,58.27][Math.floor(beat/2)%4],.12,.028,'triangle',43);if(game==='The Experiment'&&active&&!suspense&&lv===4&&beat%4===2)tone(149,.09,.027,'triangle',52);if(beat%16===0)tone(game==='Buckshot'?82.41:58.27,1.55,.035,'sine',41);if(beat%24===8)tone(157.2,1.2,.013,'triangle',139.1);if(active&&beat%8===0){tone(82,.15,.07,'sine',36);setTimeout(()=>tone(69,.14,.045,'sine',35),Math.round(60000/currentBPM()*.25))}}
+else{if(beat%16===0)tone(game==='Buckshot'?82.41:58.27,1.55,.035,'sine',41);if(beat%24===8)tone(157.2,1.2,.013,'triangle',139.1);if(active&&beat%8===0){tone(82,.15,.07,'sine',36);setTimeout(()=>tone(69,.14,.045,'sine',35),Math.round(60000/currentBPM()*.25))}}
 }
 async function enableSound(on){
 soundPreference=on;save('nlSound',on);if(!on){sound=false;updateAmbient();if(master&&audio)master.gain.setTargetAtTime(0,audio.currentTime,.04);$('sound').textContent='Sound off';$('sound').setAttribute('aria-pressed','false');return}
@@ -47,13 +35,12 @@ try{if(!audio){audio=new (window.AudioContext||window.webkitAudioContext)();mast
 }
 $('sound').onclick=()=>enableSound(!sound);
 for(const g of games){const b=document.createElement('button');b.textContent=g;b.onclick=()=>choose(g);$('nav').append(b)}
-function choose(g){if(active)return;if($('oddsPanel'))$('oddsPanel').hidden=true;if($('moveCue'))$('moveCue').hidden=true;cueId++;if($('nmGlitch'))$('nmGlitch').hidden=true;expGlitchTimer++;hideItemHover();resetBuckScene();if(g==='Buckshot')resetBuck();if(g==='The Experiment')resetExperiment();token++;game=g;locked=false;lv=$('level').selectedIndex;rouletteLast=null;ballVisible=false;angle=0;$('stage').dataset.game=g;$('stage').dataset.difficulty=String(lv);$('stage').className='stage'+(isDuel()?' horror':'')+(g==='The Experiment'?' experiment':'');$('title').textContent=g;$('description').textContent=descriptions[g];$('stageTitle').textContent=g==='The Experiment'?'OBSERVATION ROOM':g==='Buckshot'?'THE BACK ROOM':'THE HOUSE / '+g.toUpperCase();$('nav').querySelectorAll('button').forEach(b=>{b.classList.toggle('selected',b.textContent===g);b.setAttribute('aria-pressed',b.textContent===g)});setBusy(false);updateDifficultyVisual();$('log').replaceChildren();$('visual').replaceChildren();stageState('WAITING');callout(isDuel()?(g==='Buckshot'?'“Sit down.”':'“You have been selected.”'):'');say('The table is open.','Set your wager and enter.');controls('Your move');buttons([]);if(g==='Roulette')initWheel();else if(g==='Blackjack')renderBJ(true);else if(g==='Texas Hold’em')renderHoldem();else{hp=enemy=maxLives();round=1;deck=[];stock={scan:1,bypass:1};aiStock={};playerRecoveryLocked=aiRecoveryLocked=playerShield=aiShield=false;renderDuel()}updateAmbient();wallet()}
+function choose(g){if(active||!games.includes(g))return;if($('oddsPanel'))$('oddsPanel').hidden=true;if($('moveCue'))$('moveCue').hidden=true;cueId++;hideItemHover();resetBuckScene();if(g==='Buckshot')resetBuck();token++;game=g;locked=false;rouletteLast=null;ballVisible=false;angle=0;$('stage').dataset.game=g;$('stage').dataset.difficulty=String(lv);$('stage').className='stage'+(isDuel()?' horror':'')+(g==='The Experiment'?' experiment':'');$('title').textContent=g;$('description').textContent=descriptions[g];$('stageTitle').textContent=g==='The Experiment'?'OBSERVATION ROOM':g==='Buckshot'?'THE BACK ROOM':'THE HOUSE / '+g.toUpperCase();$('nav').querySelectorAll('button').forEach(b=>{b.classList.toggle('selected',b.textContent===g);b.setAttribute('aria-pressed',b.textContent===g)});setBusy(false);updateDifficultyVisual();$('log').replaceChildren();$('visual').replaceChildren();stageState('WAITING');callout(isDuel()?(g==='Buckshot'?'“Sit down.”':'“You have been selected.”'):'');say('The table is open.','Set your wager and enter.');controls('Your move');buttons([]);if(g==='Roulette')initWheel();else if(g==='Blackjack')renderBJ(true);else if(g==='Texas Hold’em')renderHoldem();else{hp=enemy=maxLives();round=1;deck=[];stock={scan:1,bypass:1};aiStock={};playerRecoveryLocked=aiRecoveryLocked=playerShield=aiShield=false;renderDuel()}updateAmbient();wallet()}
 function animatedOutcome(win,push,delta){let panel=document.getElementById('nlOutcome');if(!panel){panel=document.createElement('div');panel.id='nlOutcome';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.innerHTML='<div class="inner"><div>ROUND COMPLETE</div><h2></h2><p></p><button type="button">Continue</button></div>';document.body.append(panel);panel.querySelector('button').onclick=()=>{panel.hidden=true};}panel.className=push?'push':win?'win':'loss';panel.querySelector('h2').textContent=push?'PUSH':win?'VICTORY':'DEFEAT';panel.querySelector('p').textContent=(delta>=0?'+':'−')+Math.abs(delta)+' fictional points';panel.hidden=false;panel.querySelector('button').focus();}
 function finish(win,push=false,mult=null){if(!active)return;active=false;locked=false;const duel=isDuel(),delta=push?0:win?Math.floor(w*(mult??(duel?profits[lv]:1))):-Math.ceil(w*(duel?losses[lv]:1));money=Math.max(0,money+delta);wallet();setBusy(false);if(duel)renderDuel();const msg=push?'Push.':win?(duel?'You survived.':'You win.'):(duel?'The house remembers.':'The house wins.');say(msg,(delta>=0?'+':'−')+Math.abs(delta)+' points');log(msg+' '+(delta>=0?'+':'−')+Math.abs(delta)+' points');stageState(push?'PUSH':win?'VICTORY':'DEFEAT');animatedOutcome(win,push,delta);controls('Round complete','Enter the table to play again.');buttons([]);if(duel)callout(win?'“Until next time.”':'“We will remember you.”');tone(win?320:95,.5,.07,'sine',win?640:43);if(money===0)buttons([['Practice reset','Restore 1,000 fictional points',()=>{money=1000;wallet();buttons([]);say('Practice balance restored.')}]]);}
-async function start(){if(active)return;if(!isDuel()){await startServerRound();return}w=Math.floor(Number($('bet').value));lv=$('level').selectedIndex;const duel=isDuel();if(!Number.isFinite(w)||w<1||money<Math.ceil(w*(duel?losses[lv]:1))){say('Insufficient points or invalid wager.','Try a smaller wager.');return}active=true;locked=false;token++;setBusy(true);updateDifficultyVisual();if(soundPreference&&!sound)enableSound(true);else if(sound)updateAmbient();$('log').replaceChildren();log('Wager '+w+' points.');callout('');
-if(game==='The Experiment'){await startExperiment();return}
-hp=enemy=maxLives();playerRecoveryLocked=aiRecoveryLocked=playerShield=aiShield=false;stock={};aiStock={};round=1;knowledge=aiKnowledge=null;turnSide='player';log('Win +'+Math.floor(w*profits[lv])+' / Lose −'+Math.ceil(w*losses[lv]));if(lv===4&&!await nightmareBrief(false)){cancelEntry();return}await roundIntro(true);playerTurn()}
-$('start').onclick=start;$('level').onchange=()=>{if(active)return;lv=$('level').selectedIndex;updateDifficultyVisual();if(isDuel())renderDuel();updateAmbient()};
+async function start(){if(active)return;if(!isDuel()){await startServerRound();return}w=Math.floor(Number($('bet').value));const duel=isDuel();if(!Number.isFinite(w)||w<1||money<Math.ceil(w*(duel?losses[lv]:1))){say('Insufficient points or invalid wager.','Try a smaller wager.');return}active=true;locked=false;token++;setBusy(true);updateDifficultyVisual();if(soundPreference&&!sound)enableSound(true);else if(sound)updateAmbient();$('log').replaceChildren();log('Wager '+w+' points.');callout('');
+hp=enemy=maxLives();playerRecoveryLocked=aiRecoveryLocked=playerShield=aiShield=false;stock={};aiStock={};round=1;knowledge=aiKnowledge=null;turnSide='player';log('Win +'+Math.floor(w*profits[lv])+' / Lose −'+Math.ceil(w*losses[lv]));await roundIntro(true);playerTurn()}
+$('start').onclick=start;
 const suits=['♠','♥','♣','♦'],ranks=['','A','2','3','4','5','6','7','8','9','10','J','Q','K'];
 function score(a){let s=a.reduce((t,c)=>t+Math.min(c.rank,10),0);for(const c of a)if(c.rank===1&&s+10<=21){s+=10;break}return s}
 function card(c,hidden=false){const d=document.createElement('div');d.className='playing-card'+(hidden?' back':c&&['♥','♦'].includes(c.suit)?' red':'');if(!hidden&&c){d.innerHTML='<span class="corner">'+ranks[c.rank]+'</span>'+c.suit;d.setAttribute('aria-label',ranks[c.rank]+' '+c.suit)}else d.setAttribute('aria-label','Face down card');return d}
@@ -228,15 +215,7 @@ for(const [id,value] of [['youPips',hp],['aiPips',enemy]]){const el=$(id);if(!el
 for(const [id,lock,guard] of [['youRecovery',playerRecoveryLocked,playerShield],['aiRecovery',aiRecoveryLocked,aiShield]]){const el=$(id);if(!el)continue;el.className='recovery'+(lock?' locked':guard?' guarded':'');el.textContent=game==='Buckshot'?(lock?'Recovery locked':'Recovery available')+(guard?' · Guarded':''):''}
 if($('aiItems'))$('aiItems').textContent=active?abilityKeys.filter(k=>aiStock[k]>0).map(k=>abilityName(k)+' '+aiStock[k]).join(' · ')||'No abilities':''
 }
-function renderDuel(){if(game==='Buckshot'){renderBuck();return}if(game==='The Experiment'){renderExperiment();return}
-let v=$('visual');v.innerHTML='<div class="hud"><div class="health"><span>YOU</span><div class="pips" id="youPips"></div><div class="recovery" id="youRecovery"></div></div><div class="health"><span>'+(game==='The Experiment'?'OBSERVER':'DEALER')+'</span><div class="pips" id="aiPips"></div><div class="recovery" id="aiRecovery"></div><div class="ai-items" id="aiItems"></div></div></div><div class="duel-area"><div class="device" id="device"><div class="device-indicator" id="indicator">?</div></div><div class="deck" id="deck"></div><div class="duel-info" id="duelInfo"></div><div class="item-tray" id="tray"></div></div>';
-updateHealth();
-for(let i=0;i<deck.length;i++){const d=document.createElement('div');d.className='shell';d.textContent='?';$('deck').append(d)}
-$('duelInfo').textContent=deck.length?(game==='Buckshot'?'ROUND ':'TRIAL ')+round+' · '+riskText():'Awaiting sequence';
-const keys=game==='Buckshot'?abilityKeys.filter(k=>Object.prototype.hasOwnProperty.call(stock,k)):['scan','bypass'];
-for(const key of keys){const num=stock[key]||0,d=document.createElement('button');d.className='prop'+(!num?' disabled':'');d.innerHTML='<span class="glyph">'+abilityInfo[key].icon+'</span>'+abilityName(key)+' ×'+num;d.dataset.key=key;d.title=abilityDesc(key);d.disabled=!active||locked||turnSide!=='player'||!abilityUsable(key);d.onclick=()=>playerItem(key);$('tray').append(d)}
-if(knowledge!==null){$('indicator').textContent=knowledge===1?'!':knowledge===2?'✳':'○';$('indicator').style.color=knowledge===1?'#ff9e8c':'#a8efd1'}
-}
+function renderDuel(){renderBuck()}
 function hitFX(type){const f=$('flash');f.className='flash';void f.offsetWidth;f.classList.add(type);if(type==='hit'){$('stage').classList.remove('shake');void $('stage').offsetWidth;$('stage').classList.add('shake');tone(85,.33,.13,'sawtooth',22)}else if(type==='anomaly'){tone(420,.5,.075,'sine',97);setTimeout(()=>tone(177,.26,.055,'triangle',240),120)}else tone(170,.12,.055,'triangle',60)}
 function playerTurn(){if(game==='Buckshot'){buckTurn();return}if(!active)return;turnSide='player';locked=false;$('figure').className='figure idle';renderDuel();stageState('YOUR TURN');say(knowledge!==null?'Scanner: '+typeName(knowledge):'Your move.',riskText());controls('Your move',game==='The Experiment'?'Choose who receives the trial.':'Select a target or use an available ability.');callout(game==='The Experiment'?'“The subject may proceed.”':hp<=2?'“No more second chances.”':lv===4&&history.slice(-8).filter(x=>x==='opponent').length>5?'“You always turn the danger toward me.”':'“Take your time.”');
 buttons([['Take it','A safe self-target restores a scan',()=>playerMove('self')],['Give to '+(game==='The Experiment'?'observer':'dealer'),'Send the hidden result to the opponent',()=>playerMove('opponent'),'danger'],...abilityKeys.filter(k=>abilityUsable(k)).map(k=>['Use '+abilityName(k).toLowerCase(),abilityDesc(k)+' · '+stock[k]+' left',()=>playerItem(k),'tool-action'])])}
@@ -314,7 +293,7 @@ const mode=game;let last=-Infinity;const frame=ts=>{if(scene.stop||game!==mode)r
 }
 function drawBuckScene(scene,t){
 const c=scene.c,ctx=scene.ctx,w=c.clientWidth||800,h=c.clientHeight||580,ratio=Math.min(2,window.devicePixelRatio||1);if(c.width!==Math.round(w*ratio)||c.height!==Math.round(h*ratio)){c.width=Math.round(w*ratio);c.height=Math.round(h*ratio)}ctx.setTransform(ratio,0,0,ratio,0,0);
-const lab=game==='The Experiment',emergency=lab&&expPhase>=4;const sky=ctx.createRadialGradient(w*.5,h*.2,1,w*.5,h*.5,h*.75);sky.addColorStop(0,lab?(emergency?'#562b2b':'#355c61'):'#4c3830');sky.addColorStop(.55,lab?'#111c20':'#171511');sky.addColorStop(1,lab?'#03090b':'#070706');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
+const lab=false,emergency=false;const sky=ctx.createRadialGradient(w*.5,h*.2,1,w*.5,h*.5,h*.75);sky.addColorStop(0,lab?(emergency?'#562b2b':'#355c61'):'#4c3830');sky.addColorStop(.55,lab?'#111c20':'#171511');sky.addColorStop(1,lab?'#03090b':'#070706');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
 const cam=lab?[0,3.6,9.3]:[0,3.9,7.9],look=lab?[0,1.6,-1.7]:[0,1.05,-1.25],sub=(a,b)=>a.map((x,i)=>x-b[i]),dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0),norm=a=>{let m=Math.hypot(...a)||1;return a.map(x=>x/m)},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],forward=norm(sub(look,cam)),right=norm(cross(forward,[0,1,0])),up=cross(right,forward),f=Math.min(w,h)*1.22,faces=[];
 function project(v){const q=sub(v,cam),z=dot(q,forward);return [w*.5+dot(q,right)*f/z,h*.50-dot(q,up)*f/z,z]}
 function face(v,col){const pp=v.map(project);if(pp.some(p=>p[2]<=.1))return;let n=norm(cross(sub(v[1],v[0]),sub(v[2],v[0])));const light=(lab?.51:.48)+.48*Math.max(0,dot(n,norm([-.4,1,1])));faces.push({p:pp,z:pp.reduce((s,p)=>s+p[2],0)/pp.length,col:col.map(x=>Math.round(x*light))})}
@@ -358,7 +337,7 @@ if(lv===4){for(let j=0;j<3;j++){let x=(j-1)*rx*.65;ellipsoid(x,headY+ry*.72,-1.8
 if(lab&&lv>=3){const twitch=lv===4?Math.sin(t*.002)*.07:0;for(const side of [-1,1]){for(let j=0;j<(lv===4?3:2);j++){let y=headY+.32-j*.18;box(side*(rx*.93+j*.065),y,-1.4+lean,.07,.12,.1,lv===4?[177,42,54]:[232,103,52])}for(let j=0;j<3;j++)box(side*(.68+j*.13),2.2-j*.18+breathe+twitch,-1.65+lean,.12,.62,.16,style.bodyColor,side*.43);for(let j=0;j<4;j++)box(side*(.54+j*.10),1.16,-.57+scene.reach*.32,.065,.10,.48,[23,28,30],side*.13)}if(lv===4){ellipsoid(0,headY-.27,-1.02+lean,.14,.29,.065,[6,7,9]);for(let j=0;j<5;j++)box((j-2)*.048,headY-.10,-.95+lean,.024,.085,.035,[128,109,103]);for(let j=0;j<3;j++)box(0,headY+.26+j*.13,-1.22+lean,.035,.045,.035,[155,49,58])}}
 box(-.65*bodyScale,1.57,-1.39,.32,.65,.43,style.bodyColor,-.2);box(.65*bodyScale,1.57,-1.39+scene.reach*.55,.32,.6,.43+scene.reach*.25,style.bodyColor,.2);box(-.69*bodyScale,1.17,-.97,.28,.19,.52,style.skin,-.1);box(.65*bodyScale,1.17,-.97+scene.reach*.82,.29,.19,.52,style.skin,.18);
 // Abstract sequence device and shallow equipment trays.
-if(lab){ellipsoid(0,1.25,.78,.78,.22,.63,[82,126,132]);ellipsoid(0,1.43,.78,.48,.16,.40,emergency?[176,69,58]:[96,199,185]);for(let i=0;i<6;i++){let x=(i-2.5)*.64;if(expInv[i])box(x,1.30,1.78,.39,.14,.28,[72,118,108])}}else{box(0,1.24,.25,1.55,.23,.58,[65,68,63]);box(0,1.38,.25,.52,.045,.35,[122,102,68]);for(let i=0;i<8;i++){let x=(i-3.5)*.61;if(aInventory[i])box(x,1.27,-.48,.36,.14,.27,[103,81,57]);if(pInventory[i])box(x,1.27,1.27,.36,.14,.27,[104,85,62])}}
+{box(0,1.24,.25,1.55,.23,.58,[65,68,63]);box(0,1.38,.25,.52,.045,.35,[122,102,68]);for(let i=0;i<8;i++){let x=(i-3.5)*.61;if(aInventory[i])box(x,1.27,-.48,.36,.14,.27,[103,81,57]);if(pInventory[i])box(x,1.27,1.27,.36,.14,.27,[104,85,62])}}
 faces.sort((a,b)=>b.z-a.z);for(const q of faces){ctx.beginPath();q.p.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle='rgb('+q.col.join(',')+')';ctx.fill();ctx.strokeStyle='rgba(0,0,0,.22)';ctx.lineWidth=.5;ctx.stroke()}
 const fog=ctx.createRadialGradient(w*.5,h*.37,h*.10,w*.5,h*.55,h*.7);fog.addColorStop(0,'#0000');fog.addColorStop(.75,'#0002');fog.addColorStop(1,lab?'#0009':'#000c');ctx.fillStyle=fog;ctx.fillRect(0,0,w,h)
 }
@@ -445,182 +424,6 @@ stageState('OPPONENT DECIDING',true);say('Dealer chooses a target.','Its move wi
 document.addEventListener('keydown',e=>{if(e.repeat||!active||locked||game!=='Buckshot'||turnSide!=='player'||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;const k=Number(e.key);if(Number.isInteger(k)&&k>=1&&k<=8){if(borrowMode)borrowSlot(k-1);else chooseSlot(k-1)}});
 
 
-// PROTOCOL 07: a finite, original psychological horror campaign.
-const expPhases=[
-{title:'Orientation',mix:[0,0,1,2],event:'Baseline',desc:'The observer initializes its diagnostic procedure.'},
-{title:'Testing',mix:[0,0,1,1,2],event:'False Reading',desc:'Uncalibrated scans may display an incorrect result.'},
-{title:'Instability',mix:[0,1,1,2,0,2],event:'Blackout',desc:'The public result mix is hidden until calibration restores the display.'},
-{title:'Containment failure',mix:[1,1,0,2,1,0],event:'Containment Breach',desc:'Hazards against you drain additional stability. Emergency lighting activates.'},
-{title:'Final experiment',mix:[1,1,1,0,2,0],event:'System Override',desc:'Anomalies become unstable: they reveal a clue but cost stability.'}
-];
-const expItems={
-probe:{name:'Probe',icon:'◉',desc:'Inspect the next result. Uncalibrated readings may be wrong during interference.'},
-purge:{name:'Purge',icon:'⏏',desc:'Discard the next result without exposing a target.'},
-stabilizer:{name:'Stabilizer',icon:'◇',desc:'Recover 24 stability, up to 100.'},
-patch:{name:'Med patch',icon:'✚',desc:'Restore one life, up to three.'},
-barrier:{name:'Barrier',icon:'⬡',desc:'Block the next hazard directed at you.'},
-calibrator:{name:'Calibrator',icon:'⌁',desc:'Restore accurate readings and public counts for the rest of the phase.'},
-recorder:{name:'Recorder',icon:'▤',desc:'Recover one piece of evidence from the research archive.'},
-antidote:{name:'Purge serum',icon:'✦',desc:'Remove all side effects and recover 12 stability.'},
-capacitor:{name:'Capacitor',icon:'ϟ',desc:'Recover 15 stability and charge a barrier; causes signal noise for two tests.'},
-archive:{name:'Forbidden file',icon:'▣',desc:'Gain two evidence but lose 10 stability and suffer Echo for two tests.'}
-};
-let expPhase=1,expStability=100,expEvidence=0,expInv=Array(6).fill(null),expSelected=-1,expCalibrated=false,expBarrier=false,expKnown=null,expUnverified=false,expBotKnown=null,expBotBudget=0,expObserverCap=3,expChoices=[],expEvent='Baseline',expResult='',expOutcome='',expRecord=get('nlExpRecord',{played:0,wins:0,nightmarePlayed:0,nightmareWins:0,endingCounts:{}}),expHistory=[];
-if(!expRecord||typeof expRecord!=='object')expRecord={played:0,wins:0,nightmarePlayed:0,nightmareWins:0,endingCounts:{}};
-const expCaps=[2,3,3,4,3],expBudgets=[0,1,2,3,3];
-let expSpoofsLeft=0,expSpoof=null,expObserverClaim="",expDeceptions=0,expFeints=0,expGlitchTimer=0;
-function resetExperiment(){expEffects={};expExposure=0;forecastUsed=false;resetCipher();expPhase=1;expStability=100;expEvidence=0;expInv=Array(6).fill(null);expSelected=-1;expCalibrated=false;expBarrier=false;expKnown=null;expUnverified=false;expBotKnown=null;expBotBudget=0;expObserverCap=3;expChoices=[];expEvent='Baseline';expResult='';expOutcome='';expHistory=[];expSpoofsLeft=0;expSpoof=null;expObserverClaim='';expDeceptions=0;expFeints=0;knowledge=aiKnowledge=null}
-let expEffects={},expExposure=0;
-const expEffectInfo={noise:{name:'Signal noise',desc:'Uncalibrated probes may lie'},fatigue:{name:'Fatigue',desc:'Stability gains reduced by 4'},echo:{name:'Echo',desc:'Subject actions cost 3 stability after a resolved trial'},fracture:{name:'Fractured signal',desc:'Unshielded hazards cost 5 additional stability'}};
-function expEffect(k,n){expEffects[k]=Math.max(expEffects[k]||0,n);log('SIDE EFFECT: '+expEffectInfo[k].name+' · '+n+' tests.');return expEffectInfo[k].name+' ('+n+' tests)'}
-function expTickEffects(){for(const k of Object.keys(expEffects))if(--expEffects[k]<=0){delete expEffects[k];log(expEffectInfo[k].name+' cleared.')} }
-function expAdjust(n){if(n>0&&expEffects.fatigue)n=Math.max(0,n-4);expStability=clamp(expStability+n,0,100)}
-function expEffectText(){return Object.keys(expEffects).map(k=>expEffectInfo[k].name+' ['+expEffects[k]+'] · '+expEffectInfo[k].desc).join(' | ')||'No active side effects'}
-function expAfterTrial(result,subject,shield,playerAct){let note='';if(expEffects.echo&&playerAct){expAdjust(-3);note+=' Echo: −3 stability.'}expTickEffects();if(!subject||shield)return note;if(result===1){note+=' '+expEffect(expExposure++%2?'fracture':'fatigue',2)+'.'}else if(result===2){note+=' '+expEffect(expExposure++%2?'echo':'noise',2)+'.'}return note}
-function expAdd(item){let i=expInv.indexOf(null);if(i<0)return false;expInv[i]=item;return true}
-function expMix(){return deck.filter(x=>x===1).length+' hazard · '+deck.filter(x=>x===0).length+' safe · '+deck.filter(x=>x===2).length+' anomaly'}
-function expPublic(){if(expSpoof&&!expCalibrated)return 'UNVERIFIED FEED · '+expSpoof.mix[0]+' hazard · '+expSpoof.mix[1]+' safe · '+expSpoof.mix[2]+' anomaly · '+deck.length+' remaining';return expEvent==='Blackout'&&!expCalibrated?'DISPLAY OFFLINE · '+deck.length+' tests remain':expMix()+' · '+deck.length+' remaining'}
-function expUsable(key){if(!key)return false;if(key==='patch')return hp<3;if(key==='antidote')return Object.keys(expEffects).length>0||expStability<100;if(key==='capacitor')return !expBarrier||expStability<100;if(key==='stabilizer')return expStability<100;if(key==='barrier')return !expBarrier;if(key==='calibrator')return !expCalibrated;if(key==='probe')return deck.length>0&&expKnown===null;return key!=='purge'||deck.length>0}
-function expBlockReason(k){return k==='antidote'?'No side effects and stability is full.':k==='capacitor'?'Barrier charged and stability is full.':k==='patch'?'Already at full lives.':k==='stabilizer'?'Stability is already full.':k==='barrier'?'Barrier already charged.':k==='calibrator'?'Readings are already calibrated.':k==='probe'?'A reading is already available.':'No remaining test.'}
-function expPop(){const current=deck.at(-1);if(lv===4&&active&&current!==undefined)recordCipher(current);const v=deck.pop();if(expSpoof){log('Tampered feed expires. The actual sequence was never altered.');expSpoof=null}expObserverClaim='';expKnown=expBotKnown=null;expUnverified=false;return v}
-function cancelEntry(){active=false;locked=false;$('cinematic').hidden=true;choose(game);say('Entry cancelled.','Your fictional points were not charged.')}
-function modalChoice(title,copy,eyebrow,lines,options,stats=null){
-overlay(title,copy,eyebrow);const outer=$('cinematic'),inner=outer.children[0];outer.className='cinematic';const detail=document.createElement('div');detail.className='warning-box';for(const x of lines){const e=document.createElement('div');e.textContent=x;detail.append(e)}
-if(stats){const list=document.createElement('div');list.className='challenge-line';for(const data of stats){const cell=document.createElement('div');cell.className='challenge-cell'+(data.danger?' danger':'');const n=document.createElement('b');n.textContent=data.value;const t=document.createElement('span');t.textContent=data.label;cell.append(n,t);list.append(cell)}detail.append(list)}inner.append(detail);
-let btns=document.createElement('div');btns.className='exp-confirm';inner.append(btns);return new Promise(resolve=>{let done=false;for(const item of options){let b=document.createElement('button');b.className=item.danger?'danger':'primary';b.textContent=item.label;b.onclick=()=>{if(done)return;done=true;outer.hidden=true;resolve(item.value)};btns.append(b)}})
-}
-function recordText(){const p=Number(expRecord.nightmarePlayed)||0,w=Number(expRecord.nightmareWins)||0;return p?'Your recorded Nightmare completions: '+w+' / '+p+' ('+Math.round(w/p*100)+'% win rate).':'No Nightmare attempts recorded yet. Your skill rating is not estimated.'}
-async function nightmareBrief(experiment=true){
-stageState('NIGHTMARE ALERT',true);say('Nightmare opponent detected.','Review the opponent’s actual advantages.');
-if(experiment)return await modalChoice('NIGHTMARE','Equal life capacity. A smarter, deceptive opponent.','THREAT ASSESSMENT',
-['You both have three life/integrity points. Nightmare receives no extra damage or health. Its advantage is behavioral analysis and one limited signal spoof per phase.',
-'It may lie about the next test, send false telemetry, or feint before revealing its real target. Calibration protects the readout. Dialogue is not proof.',
-'Nightmare uses three processing charges per phase, like Expert. It cannot see the hidden sequence without inspecting it. Animations never change results or move your controls.','Nine phases. Three rotating signal channels. Record symbols and actual results; once each phase, a correct inference earns protection. The exit only unlocks after a six-answer cipher.',recordText()],
-[{label:'Face Nightmare',value:true,danger:true},{label:'Back out',value:false}],[{value:'3',label:'Your lives'},{value:'3',label:'Observer integrity',danger:true},{value:'0',label:'Extra damage or health'},{value:'1',label:'Signal spoof per phase',danger:true}]);
-return await modalChoice('NIGHTMARE','A tactical opponent that exploits known information.','THREAT ASSESSMENT',
-['You both begin with five lives and eight slots. The opponent can chain up to two item actions before choosing a target.','It uses known hazards, tracks the remaining mix, and can combine item effects. No measured player skill comparison is available.'],
-[{label:'Face Nightmare',value:true,danger:true},{label:'Back out',value:false}],[{value:'5',label:'Your lives'},{value:'5',label:'Opponent lives'},{value:'8',label:'Your supply slots'},{value:'8',label:'Opponent supply slots'}])
-}
-async function startExperiment(){
-resetExperiment();hp=3;enemy=expObserverCap=expCaps[lv];deck=[];round=1;turnSide='player';locked=true;renderExperiment();buttons([]);controls('Entry briefing','Read the complexity warning.');stageState('RESTRICTED PROTOCOL',true);say('The Experiment is complex.','Acknowledgment required; there is no automatic countdown.');
-const approved=await modalChoice('WARNING','This mode is complex and designed to be hard. It contains fictional psychological horror, unsettling audio and difficult choices.','PROTOCOL 07',
-['Survive '+expTotal()+' phases. You have 3 lives and 100 stability; either reaching zero ends the run.','Equipment has limited uses. Information may be unreliable during interference; calibration helps. The observer can be disabled for a phase but reboots for the next.','Collect evidence to discover hidden endings. Hazards and anomalies can inflict temporary side effects; read their descriptions. Equipment can clear them. Forecast once per phase without displayed odds.'],
-[{label:'I understand',value:true,danger:true},{label:'Leave experiment',value:false}]);
-if(!approved){cancelEntry();return}if(lv===4&&!await nightmareBrief(true)){cancelEntry();return}
-log('Subject accepted the protocol.');expAdd('probe');expAdd('stabilizer');expAdd('patch');await expLoadPhase(true);expTurn()
-}
-async function expLoadPhase(first=false){
-locked=true;buttons([]);cipherAttempted=false;forecastUsed=false;const spec=expPlan()[expPhase-1];round=expPhase;expCalibrated=false;expKnown=expBotKnown=null;expUnverified=false;expSpoof=null;expObserverClaim='';expSpoofsLeft=lv===4?1:0;expBotBudget=expBudgets[lv];enemy=expObserverCap=expCaps[lv];expEvent=spec.event;expResult='';expSelected=-1;let mix=makeExpMix();
-if(expEvent==='False Reading'&&Math.random()<.30)expEvent='Unknown Signal';if(expEvent==='Blackout'&&Math.random()<.28)expEvent='Calibration Drift';if(expEvent==='Containment Breach'&&Math.random()<.35){expEvent='Contamination';mix.push(2)}deck=shuffle(mix);
-const got=[];if(!first){expEffects={};const pool=shuffle(Object.keys(expItems));if(expEvent==='Blackout'||expEvent==='False Reading'||expEvent==='Calibration Drift'){pool.splice(pool.indexOf('calibrator'),1);pool.unshift('calibrator')}for(const key of pool.slice(0,1+Math.floor(Math.random()*3))){if(expAdd(key))got.push(expItems[key].name)}}
-renderExperiment();stageState('PHASE BRIEFING',true);controls('Phase '+expPhase,'Read the next procedure.');say(spec.title+'.',expEvent==='Contamination'?'An additional anomaly has entered the sequence; hazards destabilize you.':expEvent==='Unknown Signal'?'The interrupted archive offers double evidence if you investigate, at a larger stability cost.':expEvent==='Calibration Drift'?'Uncalibrated readings are unreliable; a calibrator corrects them.':spec.desc);
-overlay('PHASE '+expPhase,spec.title+' · '+expEvent+' — '+$('detail').textContent,'PROTOCOL 07',got.length?got:['Equipment retained'],expEvent==='Blackout'?null:[...mix].sort((a,b)=>b-a));tone(52,1.3,.10,'sine',33);await ruleWait(8500);
-if(!first){const signal=expEvent==='Unknown Signal',cost=signal?18:12,reward=signal?2:1;const investigate=await modalChoice('UNKNOWN SIGNAL','A message is buried inside the observer’s data stream.','PHASE '+expPhase+' · CHOICE',
-['Investigate: lose '+cost+' stability and gain '+reward+' evidence. Secure yourself: regain 18 stability and leave the signal unanswered.', 'Current stability: '+expStability+' / 100 · Evidence: '+expEvidence],
-[{label:'Investigate',value:'investigate',danger:true},{label:'Secure yourself',value:'secure'}]);if(investigate==='investigate'){expAdjust(-cost);expEvidence+=reward;log('Recovered evidence from a hidden signal.')}else{expAdjust(18);log('You stabilize the chamber.')}}
-$('cinematic').hidden=true;renderExperiment();log('Phase '+expPhase+' · '+spec.title+' · '+expEvent);if(lv===4&&cipherChannelLast!==cipherChannel()){cipherChannelLast=cipherChannel();log('Independent monitor now uses channel '+channelName(cipherChannel())+'.');}if(expStability<=0)expEnd(false,'Protocol erased')
-}
-function expHealth(){
-for(const [id,value,max] of [['expLives',hp,3],['expIntegrity',enemy,expObserverCap]]){const a=$(id);if(!a)continue;a.textContent=value+' / '+max;const bar=$(id+'Bar');bar.style.width=(100*value/max)+'%'}
-if($('expStability')){$('expStability').textContent=expStability+' / 100';$('expStabilityBar').style.width=expStability+'%';$('expStabilityBar').parentElement?.classList.toggle('danger',expStability<35)}
-if($('expEvidence'))$('expEvidence').textContent=expEvidence+' evidence · '+(expBarrier?'Barrier active':'No barrier');
-if($('expEffects')){$('expEffects').textContent=expEffectText();$('expEffects').classList.toggle('afflicted',Object.keys(expEffects).length>0);}$('stage').classList.toggle('exp-afflicted',Object.keys(expEffects).length>0);if($('expCharges'))$('expCharges').textContent=expBotBudget+' processing charges'+(lv===4?' · '+expSpoofsLeft+' spoof':'');
-$('stage').classList.toggle('exp-alert',expPhase>=4);$('stage').classList.toggle('exp-dark',expEvent==='Blackout'&&!expCalibrated);$('stage').classList.toggle('exp-low',expStability<35)
-}
-function expSlot(k,i){const wrap=document.createElement('div');wrap.className='slot-wrap';const b=document.createElement('button');b.className='slot'+(!k?' empty':'')+(expSelected===i?' selected':'');const num=document.createElement('span'),icon=document.createElement('span'),name=document.createElement('span');num.className='slot-no';num.textContent=i+1;icon.className='slot-icon';icon.textContent=k?expItems[k].icon:'·';name.className='slot-name';name.textContent=k?expItems[k].name:'Empty';b.append(num,icon,name);b.disabled=!active||locked||turnSide!=='player'||!k;b.onclick=()=>{expSelected=expSelected===i?-1:i;renderExperiment();expButtons()};if(k){b.title=expItems[k].desc;wrap.addEventListener('pointerenter',()=>{const t=$('itemHover');if(!t)return;t.replaceChildren();const a=document.createElement('strong'),d=document.createElement('div');a.textContent=expItems[k].name;d.textContent=expItems[k].desc;t.append(a,d);t.hidden=false;const r=wrap.getBoundingClientRect(),sz=t.getBoundingClientRect();t.style.left=Math.max(8,Math.min(document.documentElement.clientWidth-sz.width-8,r.left))+'px';t.style.top=Math.max(8,r.top-sz.height-8)+'px'});wrap.addEventListener('pointerleave',hideItemHover)}wrap.append(b);return wrap}
-function renderExperiment(){
-hideItemHover();ensureBuckScene();renderOdds();const v=$('visual');v.innerHTML='<div class="exp-screen"><b>OBSERVATION // 07</b><div id="expMonitor"></div><div class="wave"></div></div><div class="exp-brief" id="expBrief"></div><div class="nm-whisper" id="nmWhisper" hidden></div><div class="exp-dashboard"><div class="exp-stat"><b>SUBJECT</b><div class="stat-label">Lives <span id="expLives"></span></div><div class="exp-bar"><i id="expLivesBar"></i></div><div class="stat-label">Stability <span id="expStability"></span></div><div class="exp-bar"><i id="expStabilityBar"></i></div><div class="stat-label" id="expEvidence"></div></div><div class="exp-stat"><b>OBSERVER</b><div class="stat-label">Integrity <span id="expIntegrity"></span></div><div class="exp-bar"><i id="expIntegrityBar"></i></div><div class="stat-label" id="expCharges"></div><div class="stat-label" id="expPattern"></div></div></div><div class="exp-area"><div class="exp-device" id="device"><div class="device-indicator" id="indicator">?</div></div><div class="buck-sequence" id="expSequence"></div><div class="exp-note" id="expNote"></div><div class="exp-effects" id="expEffects" role="status"></div><div class="cipher-readout" id="cipherReadout" hidden></div><div class="exp-inv"><div class="exp-inv-head"><span>Equipment</span><span id="expCount"></span></div><div class="exp-inv-grid" id="expTray"></div><div class="inventory-detail" id="expItemInfo"></div></div><div class="exp-phasebar" id="expPhaseBar"></div></div>';
-expHealth();const wh=$('nmWhisper');wh.hidden=!expObserverClaim;wh.textContent=expObserverClaim?'OBSERVER // '+expObserverClaim:'';wh.className='nm-whisper'+(expSpoof?' corrupted':'');$('expBrief').textContent='PHASE '+expPhase+' / '+expTotal()+' · '+expPlan()[expPhase-1].title.toUpperCase();$('expMonitor').textContent=expEvent.toUpperCase()+(expCalibrated?' / CALIBRATED':'');$('expPattern').textContent=enemy<=0?'Offline until next phase':lv>=3&&expHistory.length>=3?'Pattern analysis active':'Analyzing responses';
-for(let i=0;i<deck.length;i++){const el=document.createElement('span');let known=i===0&&expKnown!==null&&!expUnverified;el.className='shell'+(known?' revealed-'+(expKnown===1?'hazard':expKnown===0?'safe':'anomaly'):'');el.textContent=known?(expKnown===1?'!':expKnown===0?'○':'✳'):'?';$('expSequence').append(el)}
-renderCipherReadout();$('expNote').textContent=deck.length?expPublic()+(expKnown!==null?' · '+(expUnverified?'UNVERIFIED':'Known')+': '+typeName(expKnown):''):'Awaiting next procedure';
-$('indicator').textContent=expResult||(expKnown!==null?(expUnverified?'¿':expKnown===1?'!':expKnown===0?'○':'✳'):'?');$('expCount').textContent=expInv.filter(Boolean).length+' / 6';for(let i=0;i<6;i++)$('expTray').append(expSlot(expInv[i],i));const selected=expInv[expSelected];$('expItemInfo').textContent=selected?expItems[selected].name+' — '+(expUsable(selected)?expItems[selected].desc:expBlockReason(selected)):'Select equipment to inspect and use.';
-for(let i=1;i<=expTotal();i++){const el=document.createElement('span');el.className=i===expPhase?'now':i<expPhase?'done':'';el.textContent='0'+i;$('expPhaseBar').append(el)}
-}
-function expButtons(){const k=expInv[expSelected];controls('Your choice',expSpoof?'The observer feed is unverified. Trust your own count or calibrate.':expEvent==='Blackout'&&!expCalibrated?'Calibrate to restore the public count.':'Manage equipment, stability, and evidence.');const opts=[['Accept trial','Direct the next result at yourself',()=>expPlayer('self')],['Redirect trial','Direct the next result at the observer',()=>expPlayer('opponent'),'danger']];if(!forecastUsed&&deck.length)opts.push(['Forecast trial','Predict a result in the neutral research chamber',forecastTrial,'tool-action']);if(lv===4){opts.push(['Signal journal','Review your observed pattern clues',showCipherJournal,'tool-action']);if(!cipherAttempted&&deck.length)opts.push(['Decode signal','Once per phase: infer the next result to earn protection',decodeSignal,'tool-action'])}if(k){opts.unshift(expUsable(k)?['Use '+expItems[k].name,expItems[k].desc,()=>expUse(expSelected),'tool-action']:['Deselect',expBlockReason(k),()=>{expSelected=-1;renderExperiment();expButtons()}])}buttons(opts)}
-function expTurn(){if(!active)return;locked=false;turnSide='player';expSelected=-1;expResult='';const spoofed=maybeNightmareSpoof();renderExperiment();if(spoofed)nightmareGlitch('SIGNAL INTERFERENCE','Unverified transmission · Check your evidence');stageState('SUBJECT’S TURN');say(expStability<35?'Stability critical.':expKnown!==null?(expUnverified?'Unverified reading: ':'Known: ')+typeName(expKnown):'Choose a trial.',expPublic());callout(expObserverClaim?('“'+expObserverClaim+'”'):expStability<35?'“Your readings are no longer reliable.”':expPhase>=4?'“The boundaries have degraded.”':'“The subject may proceed.”');expButtons()}
-function expLock(){lockActions();if($('expTray'))for(const b of $('expTray').querySelectorAll('button'))b.disabled=true;hideItemHover()}
-async function expUse(i){
-const k=expInv[i];if(!active||locked||turnSide!=='player'||!expUsable(k))return;expLock();expInv[i]=null;expSelected=-1;stageState('EQUIPMENT IN USE',true);moveCue('EQUIPMENT',expItems[k].name,expItems[k].icon);say('Using '+expItems[k].name+'.',expItems[k].desc);tone(256,.35,.065,'triangle',120);await sleep(1000);let msg='';
-if(k==='probe'){const v=deck.at(-1),interference=!expCalibrated&&(expEvent==='False Reading'||expEvent==='Calibration Drift'||expEvent==='Blackout'||expStability<35||!!expSpoof||!!expEffects.noise);expUnverified=interference;expKnown=interference&&Math.random()<.45?(v+1+Math.floor(Math.random()*2))%3:v;msg=(expUnverified?'Unverified signal: ':'Confirmed result: ')+typeName(expKnown)+'.'}
-else if(k==='purge'){const v=expPop();expTickEffects();msg='Discarded '+typeName(v)+'. No exposure.'}
-else if(k==='stabilizer'){expAdjust(24);msg='Stability restored.'}
-else if(k==='patch'){hp=Math.min(3,hp+1);msg='One life restored.'}
-else if(k==='barrier'){expBarrier=true;msg='Barrier charged.'}
-else if(k==='calibrator'){expCalibrated=true;delete expEffects.noise;expSpoof=null;expObserverClaim='';expKnown=expBotKnown=null;expUnverified=false;msg='Interference corrected. Public counts and future readings are accurate.'}
-else if(k==='recorder'){expEvidence++;msg='Archive evidence acquired.'}
-else if(k==='antidote'){expEffects={};expAdjust(12);msg='All side effects cleared; +12 stability.'}
-else if(k==='capacitor'){expAdjust(15);expBarrier=true;msg='Barrier charged. '+expEffect('noise',2)+'.'}
-else if(k==='archive'){expEvidence+=2;expAdjust(-10);msg='Two evidence recovered. −10 stability. '+expEffect('echo',2)+'.'}
-log(msg);say('Equipment resolved.',msg);expHealth();await sleep(1200);if(expStability<=0){expEnd(false,'Protocol erased');return}if(!deck.length){await expAdvance();return}expTurn()
-}
-async function expResolve(side,target){
-if(!active||!deck.length)return;const ai=side==='ai',toObserver=(ai&&target==='self')||(!ai&&target==='opponent'),who=ai?'Observer':'Subject',recipient=toObserver?'observer':'subject';moveCue(ai?'OBSERVER SELECTS':'SUBJECT SELECTS',recipient,'◎');stageState(ai?'OBSERVER SELECTS':'TARGET SELECTED',true);say(who+' selects '+recipient+'.','Hidden result is being prepared.');log(who+' selects '+recipient+'.');if(ai)$('figure').className='figure acting';const d=$('device');d.className='exp-device '+(toObserver?'point-enemy':'point-you');tone(90,.32,.05,'triangle',47);await sleep(ai?2300:1400);stageState('RESOLVING TRIAL',true);await sleep(ai?1100:650);
-const result=expPop();expResult=result===1?'!':result===2?'✳':'○';moveCue(typeName(result),'Verified result',expResult,result===1);$('indicator').textContent=expResult;d.className='exp-device '+(result===1?'hazard':result===2?'anomaly':'safe');let detail='';const hadShield=!toObserver&&result===1&&expBarrier;
-if(result===1){if(toObserver){enemy=Math.max(0,enemy-1);detail='Observer loses 1 integrity.';if(enemy===0){expEvidence++;expAdjust(12);detail+=' Observer offline; data recovered and stability restored.'}}
-else if(expBarrier){expBarrier=false;expAdjust(-4);detail='Barrier absorbed the hazard; 4 stability lost.'}
-else{hp=Math.max(0,hp-1);const cost=(expEvent==='Containment Breach'||expEvent==='Contamination'||expEvent==='System Override'?18:12)+(expEffects.fracture?5:0);expAdjust(-cost);detail='You lose 1 life and '+cost+' stability.'}hitFX('hit')}
-else if(result===2){if(ai){expBotBudget=Math.min(expBudgets[lv]+1,expBotBudget+1);detail='Anomaly grants observer 1 processing charge.'}
-else if(expEvent==='System Override'){expEvidence++;expAdjust(-10);detail='Anomaly exposes evidence, but costs 10 stability.'}
-else if(expEvent==='Contamination'){expEvidence++;expAdjust(-7);detail='Contaminated anomaly yields evidence and costs 7 stability.'}
-else{const bonus=expAdd('probe');expAdjust(8);detail='Anomaly restores 8 stability'+(bonus?' and grants a probe.':'. Inventory full.')}hitFX('anomaly')}
-else{if(!ai&&target==='self'){expAdjust(10);detail='Safe self-trial: +10 stability.'}else detail='Safe. No damage.';hitFX('safe')}
-detail+=expAfterTrial(result,!toObserver,hadShield,!ai);say(typeName(result),detail);log(who+' · '+typeName(result)+' · '+detail);expHealth();stageState('RESULT REVEALED');await sleep(ai?2250:1600);$('figure').className='figure idle';expResult='';renderExperiment();if(hp<=0||expStability<=0)expEnd(false,hp<=0?'Subject lost':'Protocol erased')
-}
-async function expPlayer(target){
-if(!active||locked||turnSide!=='player')return;expLock();expHistory.push(target);await expResolve('player',target);if(!active)return;if(!deck.length){await expAdvance();return}
-if(enemy>0)await expAI();else{stageState('OBSERVER OFFLINE');say('Observer temporarily disabled.','It will reboot in the next phase.');await sleep(1400)}
-if(!active)return;if(!deck.length){await expAdvance();return}expTurn()
-}
-async function expAI(){
-if(enemy<=0||!deck.length)return;turnSide='ai';expLock();stageState('OBSERVER ANALYZING',true);controls('Observer turn','Watch its reasoning and actions.');const selfBias=expHistory.filter(x=>x==='self').length/Math.max(1,expHistory.length);callout(lv>=3&&expHistory.length>=3?(selfBias>.6?'“You prefer taking risks.”':selfBias<.3?'“You deflect responsibility.”':'“Your pattern is shifting.”'):'“Evaluating.”');say('Observer analyzes the remaining mix.',lv>=3?'Behavioral modeling is active.':'The observer has incomplete information.');await sleep(rnd(2300,3400));
-let hazard=deck.filter(x=>x===1).length/deck.length;
-if(expBotBudget>0&&hazard>0&&hazard<1&&(lv===4?(expBotBudget>=2||hp===1||enemy===1):lv>=3||Math.random()<.55)){expBotBudget--;stageState('OBSERVER PROBES',true);moveCue('OBSERVER EQUIPMENT','Inspection probe','◉');say('Observer inspects a test.','One processing charge spent; result is private.');$('figure').className='figure acting';tone(320,.4,.035,'triangle',150);await sleep(2000);expBotKnown=deck.at(-1);log('Observer uses an inspection charge.');expHealth();await sleep(1000)}
-if(lv>=3&&expBotBudget>0&&deck.length>1&&expBotKnown===0&&(hp===1||lv===4&&hazard>=.34&&expBotBudget>=1)){expBotBudget--;stageState('OBSERVER PURGES',true);moveCue('OBSERVER EQUIPMENT','Purge','⏏');say('Observer discards a safe test.','It spends another processing charge.');await sleep(1900);const result=expPop();expTickEffects();log('Observer discards '+typeName(result)+'.');renderExperiment();await sleep(900)}
-hazard=deck.filter(x=>x===1).length/deck.length;let target;
-if(expBotKnown!==null)target=expBotKnown===1?'opponent':'self';else if(lv===4)target=hazard>0?'opponent':'self';else if(lv>=2&&hazard===1)target='opponent';else if(lv>=2&&hazard===0)target='self';else{let chance=[.50,.58,.72,.84,.94][lv];if(hazard<.35)chance-=.35;if(lv>=3&&selfBias>.6&&hazard>=.35)chance+=.04;target=Math.random()<chance?'opponent':'self'}
-if(lv===4&&deck.length&&Math.random()<.8)await nightmareFeint(target);else if(lv===3&&deck.length&&Math.random()<.32){callout('“The test is not finished with you.”');moveCue('WARDEN // LOCKDOWN','Target still undecided','⌁',true);await sleep(1200)}stageState('OBSERVER DECIDES',true);say('Observer chooses its target.','The next target shown is its actual choice.');await sleep(1500);await expResolve('ai',target)
-}
-async function expAdvance(){
-if(!active)return;expLock();if(expPhase<expTotal()){expPhase++;await expLoadPhase(false);if(active)expTurn();return}
-if(lv===4&&!cipherSolved){await cipherFinal();if(!active||!cipherSolved)return}
-stageState('FINAL DECISION',true);say('The sequence is complete.','Your final decision determines the ending.');const options=[{label:'Escape the chamber',value:'escape'},{label:'Accept the observer',value:'accept',danger:true}];if(expEvidence>=3&&expStability>=30)options.push({label:'Expose Protocol 07',value:'expose'});if(expEvidence>=5&&expStability>=60&&hp>=2)options.push({label:'Shut down the observer',value:'shutdown'});
-const ending=await modalChoice('FINAL DECISION','The door unlocks. A terminal flashes: release the records, flee, or stay.','PROTOCOL 07',
-['Evidence: '+expEvidence+' · Stability: '+expStability+' · Lives: '+hp,'The exposure ending requires at least 3 evidence and 30 stability. A second hidden ending requires extensive evidence, strong stability and surviving health.'],options);
-if(ending==='shutdown')expEnd(true,'The cycle broken');else if(ending==='expose')expEnd(true,'The truth released');else if(ending==='escape')expEnd(true,'Unfinished business');else expEnd(false,'The observer’s successor')
-}
-function expEnd(win,ending){
-if(!active)return;expOutcome=ending;expRecord.played=(Number(expRecord.played)||0)+1;if(win)expRecord.wins=(Number(expRecord.wins)||0)+1;if(lv===4){expRecord.nightmarePlayed=(Number(expRecord.nightmarePlayed)||0)+1;if(win)expRecord.nightmareWins=(Number(expRecord.nightmareWins)||0)+1}expRecord.endingCounts=expRecord.endingCounts||{};expRecord.endingCounts[ending]=(expRecord.endingCounts[ending]||0)+1;save('nlExpRecord',expRecord);
-finish(win);const payout=$('detail').textContent;let text={'The cycle broken':'You deactivate the observer, release the archive and end the experiment.','The truth released':'You escaped with the archived research. The truth is no longer contained.','Unfinished business':'You survived, but the laboratory remains active.','The observer’s successor':'You stayed. The chamber has a new observer.','Subject lost':'The subject failed to survive the final sequence.','Protocol erased':'Your stability reached zero. The protocol erased its records.','Cipher rejected':'The terminal rejected three attempts. The observer sealed the chamber.'}[ending]||ending;say(ending,payout+' · '+text);log('ENDING: '+ending);stageState(win?'PROTOCOL COMPLETE':'PROTOCOL FAILED');callout('“'+ending+'.”');controls('Ending unlocked',text);$('cinematic').hidden=true;renderExperiment()
-}
-
-
-// Nightmare uses incomplete information and its own dialogue, never access to the
-// hidden order unless the same inspection action that other observers use is paid for.
-function maybeNightmareSpoof(){
-if(!active||lv!==4||enemy<=0||!deck.length)return false;
-const bias=expHistory.filter(x=>x==='self').length/Math.max(1,expHistory.length);
-if(!expObserverClaim){
-const scripts=expCalibrated?['Calibration cannot tell you what comes next.','You trust that machine more than yourself.','I watched you learn the symbols.']:bias>=.5?['You volunteered before. Do it again.','I promise the next trial is harmless.','You keep following the same pattern. I have been counting.']:['Redirecting will only help me. Take the trial yourself.','You have wasted enough chances. The next one is safe.','You hide behind the controls. I know what you will choose.'];
-expObserverClaim=scripts[Math.floor(Math.random()*scripts.length)]
-}
-if(expSpoof||expCalibrated||expSpoofsLeft<=0||deck.length<2)return false;
-if(expPhase===1&&expHistory.length===0)return false;
-const mix=[deck.filter(t=>t===1).length,deck.filter(t=>t===0).length,deck.filter(t=>t===2).length];
-if(mix[0]>0){mix[0]--;mix[1]++;expObserverClaim=bias>=.5?'See? Only safe results remain. Trust me.':'Your count is wrong. The next trial is safe.'}
-else if(mix[1]>0){mix[1]--;mix[0]++;expObserverClaim='The sequence is more dangerous than you think.'}
-else{mix[2]--;mix[1]++;expObserverClaim='The anomalous count was a mistake.'}
-expSpoof={mix};expSpoofsLeft--;expDeceptions++;log('Observer broadcasts an UNVERIFIED sequence count.');return true
-}
-function nightmareGlitch(title,detail){
-const node=$('nmGlitch');if(!node)return;const mark=++expGlitchTimer;node.hidden=false;node.className='nm-glitch '+(title==='TARGET PROJECTION'?'nm-project':'nm-signal');$('nmGlitchTitle').textContent=title;$('nmGlitchDetail').textContent=detail;void node.offsetWidth;$('stage').classList.remove('nm-active');void $('stage').offsetWidth;$('stage').classList.add('nm-active');tone(160,.25,.055,'triangle',38);tone(310,.7,.022,'sine',52);if(title==='TARGET PROJECTION')tone(82,.5,.05,'sine',30);
-setTimeout(()=>{if(mark!==expGlitchTimer)return;node.hidden=true;$('stage').classList.remove('nm-active')},2050)
-}
-async function nightmareFeint(real){
-if(!active||!deck.length)return;
-expFeints++;const decoy=real==='opponent'?'OBSERVER':'SUBJECT';stageState('OBSERVER SIGNAL',true);say('Target projection: '+decoy,'Unverified observer transmission. The actual target is not committed.');callout('“I know what you expect.”');const device=$('device');if(device)device.className='exp-device '+(decoy==='SUBJECT'?'point-you':'point-enemy');nightmareGlitch('TARGET PROJECTION',decoy+' · UNVERIFIED');await sleep(1900);if(device)device.className='exp-device';stageState('PROJECTION REJECTED');say('The signal was a feint.','No result has been consumed.');log('Observer uses a target feint.');await sleep(650)
-}
-
-
 // Difficulty changes creature design, sound tempo, and behavior rather than wagering rules.
 const difficultyBPM=[68,86,104,126,152];
 const monsterStyles=[
@@ -630,79 +433,13 @@ const monsterStyles=[
 {name:'The Warden',body:1.21,raise:.13,rx:.55,ry:.57,rz:.46,skin:[77,66,62],mask:[101,88,77],bodyColor:[40,34,33],eye:[232,87,71],eyeSize:.092},
 {name:'The Deceiver',body:1.08,raise:.25,rx:.40,ry:.78,rz:.46,skin:[45,48,52],mask:[27,30,32],bodyColor:[24,25,27],eye:[252,91,69],eyeSize:.105}
 ];
-function currentBPM(){return (game==='The Experiment'?[78,96,120,146,174]:difficultyBPM)[lv]||86}
+function currentBPM(){return difficultyBPM[lv]||86}
 function updateDifficultyVisual(){const s=$('stage');if(!s)return;s.dataset.difficulty=String(lv);const profile=$('opponentProfile');if(!profile)return;profile.hidden=!isDuel();profile.textContent=isDuel()?monsterStyles[lv].name+' · '+currentBPM()+' BPM':''}
-let lastBuckMix='',lastExpMix='',cueId=0;
+let lastBuckMix='',cueId=0;
 function makeBuckMix(){let h,b,total,key,attempt=0;do{total=round===1?4+Math.floor(Math.random()*3):4+Math.floor(Math.random()*6);h=1+Math.floor(Math.random()*(total-1));b=total-h;key=h+':'+b}while(key===lastBuckMix&&++attempt<12);lastBuckMix=key;return [...Array(h).fill(1),...Array(b).fill(0)]}
-function makeExpMix(){let h,b,a,total,key,attempt=0;do{total=lv===4?6+Math.floor(Math.random()*4):4+Math.floor(Math.random()*4);a=1+Math.floor(Math.random()*Math.min(2,total-2));h=1+Math.floor(Math.random()*Math.min(total-a-1,Math.ceil(total*.52)));b=total-a-h;key=h+':'+b+':'+a}while(key===lastExpMix&&++attempt<12);lastExpMix=key;return [...Array(h).fill(1),...Array(b).fill(0),...Array(a).fill(2)]}
 function moveCue(title,detail,icon='◎',danger=false){const cue=$('moveCue');if(!cue)return;const id=++cueId;cue.hidden=true;void cue.offsetWidth;cue.hidden=false;cue.className='move-cue'+(danger?' danger':'');$('cueTitle').textContent=title;$('cueDetail').textContent=detail;$('cueIcon').textContent=icon;void cue.offsetWidth;setTimeout(()=>{if(id===cueId)cue.hidden=true},1950)}
-const nightmarePlan=[
-{title:'Orientation',event:'Baseline',desc:'The independent monitor emits symbols before every test. Record the actual outcomes.'},
-{title:'Misdirection',event:'False Reading',desc:'The observer disrupts uncalibrated probes. Learn which signals belong to the independent monitor.'},
-{title:'Isolation',event:'Blackout',desc:'The public count goes offline. Watch the monitor and maintain your own count.'},
-{title:'Signal shift',event:'Unknown Signal',desc:'The signal channel rotates. Its old associations may no longer be correct.'},
-{title:'Fractured archive',event:'False Reading',desc:'False readings return. The independent monitor never lies.'},
-{title:'Containment failure',event:'Containment Breach',desc:'Hazards against you drain additional stability. Keep enough equipment for the remaining phases.'},
-{title:'Second inversion',event:'Calibration Drift',desc:'A third channel appears. Learn the rotating symbol associations.'},
-{title:'The false exit',event:'Containment Breach',desc:'The observer attempts another containment breach before the final lock.'},
-{title:'Final cipher',event:'System Override',desc:'The independent terminal awaits the code. Escape requires the correct signal associations.'}
-];
-function expPlan(){return lv===4?nightmarePlan:expPhases}
-function expTotal(){return expPlan().length}
-const cipherGlyphs=['◈','△','⊙'];
-let cipherKey=[],cipherJournal=[],cipherSolved=false,cipherAttempted=false,cipherWrong=0,cipherChannelLast=-1;
-function resetCipher(){cipherKey=shuffle([...cipherGlyphs]);cipherJournal=[];cipherSolved=false;cipherAttempted=false;cipherWrong=0;cipherChannelLast=-1}
-function cipherChannel(){return Math.min(2,Math.floor((expPhase-1)/3))}
-function channelName(n){return ['A','B','C'][n]}
-function cipherSymbol(v,c=cipherChannel()){return cipherKey[(v+c)%3]}
-function cipherValue(g,c){return [0,1,2].find(v=>cipherSymbol(v,c)===g)}
-function recordCipher(v){const c=cipherChannel(),glyph=cipherSymbol(v,c);cipherJournal.push({phase:expPhase,channel:c,glyph,result:v});log('Monitor '+channelName(c)+' '+glyph+' → '+typeName(v)+'.')}
-function renderCipherReadout(){const t=$('cipherReadout');if(!t)return;t.hidden=lv!==4||!deck.length||!active;if(t.hidden)return;t.replaceChildren();const a=document.createElement('span'),b=document.createElement('strong'),c=document.createElement('span');a.textContent='INDEPENDENT SIGNAL '+channelName(cipherChannel());b.textContent=cipherSymbol(deck.at(-1));c.textContent='Patterns rotate by channel';t.append(a,b,c)}
-function renderJournal(){const div=document.createElement('div');div.className='cipher-journal';if(!cipherJournal.length){const e=document.createElement('div');e.textContent='No observations yet. Each actual reveal creates a record.';div.append(e)}for(const r of cipherJournal){const e=document.createElement('div');e.textContent='PH '+r.phase+'  ·  CHANNEL '+channelName(r.channel)+'  ·  '+r.glyph+'  →  '+typeName(r.result);div.append(e)}return div}
-async function showCipherJournal(){
-if(lv!==4||!active||locked)return;expLock();
-await journalModal('SIGNAL JOURNAL','Independent monitor observations. Nothing here is fabricated.');if(active){locked=false;renderExperiment();expButtons()}
-}
-function journalModal(title,copy){
-overlay(title,copy,'OBSERVATION ARCHIVE');let inner=$('cinematic').children[0];inner.append(renderJournal());const b=document.createElement('button');b.className='continue';b.textContent='Close journal';inner.append(b);return new Promise(resolve=>{b.onclick=()=>{$('cinematic').hidden=true;resolve()}})
-}
-async function decodeSignal(){
-if(!active||locked||lv!==4||cipherAttempted||!deck.length)return;expLock();
-const channel=cipherChannel(),symbol=cipherSymbol(deck.at(-1)),actual=deck.at(-1);
-const response=await modalChoice('DECODE SIGNAL','Identify the next test from the independent symbol. A correct answer earns protective insight once per phase. An error costs 10 stability.','CHANNEL '+channelName(channel)+' // '+symbol,
-['Study the journal before committing. The observer’s feed is not proof.'],
-[{label:'Safe',value:0},{label:'Hazard',value:1},{label:'Anomaly',value:2},{label:'Cancel',value:-1}]);
-if(response===-1){locked=false;renderExperiment();expButtons();return}cipherAttempted=true;if(response===actual){if(!expBarrier){expBarrier=true;say('Signal decoded.','A protective barrier has been charged.');log('Correct signal inference: barrier earned.')}else{expAdjust(12);say('Signal decoded.','Barrier already charged; stability restored by 12.');log('Correct inference: +12 stability.')}expKnown=actual;expUnverified=false;moveCue('PATTERN FOUND','Protective insight earned','◈')}else{expAdjust(-10);say('Incorrect inference.','You lose 10 stability; decoding is locked for this phase.');log('Incorrect signal inference: −10 stability.');moveCue('DECODE FAILED','Stability −10','!',true)}
-expHealth();await sleep(1300);if(expStability<=0){expEnd(false,'Protocol erased');return}expTurn()
-}
-async function cipherFinal(){
-if(cipherSolved)return;stageState('CIPHER LOCK',true);controls('Final cipher','The exit will not open until all channels are deciphered.');say('The signal terminal blocks your exit.','Use the journal to identify the hidden mapping.');
-const prompts=[];for(let c=0;c<3;c++){const glyphs=shuffle([...cipherGlyphs]);for(const g of glyphs.slice(0,2))prompts.push({c,g})}let i=0;
-while(active&&i<prompts.length){const q=prompts[i];const choice=await modalChoice('CIPHER LOCK', 'Decode the independently recorded symbol. All six answers must be correct.','QUESTION '+(i+1)+' / '+prompts.length,
-['CHANNEL '+channelName(q.c)+' · SYMBOL '+q.g,'Wrong answers reset the sequence and cost 12 stability. Three errors permanently lock the exit.','Errors: '+cipherWrong+' / 3 · Stability: '+expStability],
-[{label:'Safe',value:0},{label:'Hazard',value:1},{label:'Anomaly',value:2},{label:'Review journal',value:-1}]);
-if(choice===-1){await journalModal('SIGNAL JOURNAL','Review the actual observations from each channel.');continue}
-if(choice===cipherValue(q.g,q.c)){i++;moveCue('CODE ACCEPTED',i+' / '+prompts.length,'✓');await sleep(450)}
-else{cipherWrong++;expAdjust(-12);log('Cipher rejected; stability −12.');moveCue('CODE REJECTED','Try the pattern again','!',true);await sleep(1100);if(cipherWrong>=3||expStability<=0){expEnd(false,'Cipher rejected');return}i=0}
-}
-cipherSolved=true;log('All signal channels deciphered. The exit unlocks.');stageState('CIPHER SOLVED');moveCue('PATTERN COMPLETE','Exit unlocked','◈');await sleep(1100)
-}
 
 
 // Probabilities use only information available to the player, not hidden order.
-let forecastUsed=false;
 function renderOdds(){const el=$('oddsPanel');if(el){el.hidden=true;el.replaceChildren()}}
-async function forecastTrial(){
-if(game!=='The Experiment'||!active||locked||forecastUsed||!deck.length)return;expLock();
-
-const guess=await modalChoice('FORECAST TRIAL','Place the next test in a neutral containment cell rather than targeting either participant. Predict its type.','RESEARCH PROTOCOL · ONCE PER PHASE',
-['Correct prediction: +1 evidence and +4 stability. Incorrect prediction: −16 stability. The test is consumed, neither side loses a life, and the observer may act afterward.','No odds display: use your own observations or a probe.'],
-[{label:'Safe',value:0},{label:'Hazard',value:1,danger:true},{label:'Anomaly',value:2},{label:'Cancel',value:-1}]);
-if(guess===-1){locked=false;renderExperiment();expButtons();return}
-forecastUsed=true;stageState('CONTAINMENT FORECAST',true);say('Sample transferred into neutral cell.','Your prediction: '+typeName(guess)+'.');controls('Forecast trial','No target loses a life; observe the result.');const device=$('device');if(device)device.className='exp-device forecast';moveCue('FORECAST COMMITTED',typeName(guess),'◈');tone(260,.6,.055,'triangle',95);await sleep(2200);stageState('ANALYZING SAMPLE',true);await sleep(1350);const result=expPop(),correct=result===guess;expResult=result===1?'!':result===2?'✳':'○';$('indicator').textContent=expResult;if(device)device.className='exp-device '+(result===1?'hazard':result===2?'anomaly':'safe');
-if(correct){expEvidence++;expAdjust(4);say('FORECAST CORRECT','Evidence +1 · Stability +4.');log('Forecast '+typeName(guess)+' correct. Evidence recovered.');moveCue('FORECAST CORRECT','Evidence +1 / Stability +4','✓');hitFX('anomaly')}
-else{expAdjust(-16);say('FORECAST INCORRECT','Actual result: '+typeName(result)+' · Stability −16.');log('Forecast '+typeName(guess)+' missed: '+typeName(result)+'. Stability −16.');moveCue('FORECAST MISSED',typeName(result)+' / Stability −16','!',true);hitFX('safe')}
-if(expEffects.echo){expAdjust(-3);log('Echo: −3 stability.')}expTickEffects();expHealth();await sleep(1750);expResult='';renderExperiment();if(expStability<=0){expEnd(false,'Protocol erased');return}
-if(!deck.length){await expAdvance();return}if(enemy>0)await expAI();if(!active)return;if(!deck.length){await expAdvance();return}expTurn()
-}
 wallet();const requestedMode=new URLSearchParams(location.search).get('mode');choose(requestedMode==='holdem'||requestedMode==='Poker'?'Texas Hold’em':games.includes(requestedMode)?requestedMode:game);if(!soundPreference)$('sound').textContent='Sound off';setBusy(true);initSoloAccount();
