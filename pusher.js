@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id), canvas=$('view'); let ctx=canvas.getContext('2d'),baseCanvas=null;
 const W=900,H=820, glyph={skull:'☠',diamond:'◆',crown:'♛',seven:'7',black:'✦'};
-let client,account=null,state=null,entered=false,busy=false,aim=3.5,visibleCoins=[],plate=.1,pegBall=null,falling=[],raf=0,idleRaf=0,idleLast=0,autoTimer=0,toastTimer=0,epoch=0,audio=null,sound=true,sweepStart=0,dropQueue=[],activeKind=null,confirmedInFlight=false,queuedTimer=0,gateGlow=null,pegSpark=null;
+let client,account=null,state=null,entered=false,busy=false,aim=3.5,visibleCoins=[],plate=.1,pegBall=null,falling=[],raf=0,idleRaf=0,idleLast=0,autoTimer=0,toastTimer=0,epoch=0,audio=null,sound=true,sweepStart=0,dropQueue=[],activeKind=null,confirmedInFlight=false,queuedTimer=0,gateGlow=null,pegSpark=null,motorStart=0;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 try{sound=localStorage.getItem('nlSound')!=='false'}catch{}
 function text(id,s){$(id).textContent=s}
@@ -62,7 +62,9 @@ function renderBase(){ctx.clearRect(0,0,W,H);let g=ctx.createRadialGradient(450,
  line3([-.39,0,4.62],[-.39,7.4,1.08],'#c6bb8e88',3);line3([7.39,0,4.62],[7.39,7.4,1.08],'#c6bb8e88',3);
 }
 function updateAim(now=performance.now()){if(!entered)return;const phase=((now-sweepStart)%3000+3000)%3000/3000;aim=.29+6.42*(phase<.5?phase*2:2-phase*2);$('aim').value=aim;text('aimValue',aim<2.75?'LEFT':aim>4.25?'RIGHT':'CENTER')}
-function render(){updateAim();if(!baseCanvas){baseCanvas=document.createElement('canvas');baseCanvas.width=W;baseCanvas.height=H;const main=ctx;ctx=baseCanvas.getContext('2d');renderBase();ctx=main}ctx.clearRect(0,0,W,H);ctx.drawImage(baseCanvas,0,0);
+const MOTOR_PERIOD=5400;
+function motorPosition(now=performance.now()){const phase=((now-motorStart)%MOTOR_PERIOD+MOTOR_PERIOD)%MOTOR_PERIOD/MOTOR_PERIOD;return .1+2.35*(phase<.5?phase*2:2-phase*2)}
+function render(){plate=entered?motorPosition():.1;updateAim();if(!baseCanvas){baseCanvas=document.createElement('canvas');baseCanvas.width=W;baseCanvas.height=H;const main=ctx;ctx=baseCanvas.getContext('2d');renderBase();ctx=main}ctx.clearRect(0,0,W,H);ctx.drawImage(baseCanvas,0,0);
  const now=performance.now();if(entered){for(let j=0;j<7;j++){const a=gates[j],b=gates[j+1],color=j===3?'#83dfb0':j===1||j===5?'#ffbc6b':'#788b7c';if((Math.floor(now/180)+j)%7<2)boardLight((a+b)/2,.78,color,3.2)}}
  if(gateGlow&&now<gateGlow.until){const j=gateGlow.index,a=gates[j],b=gates[j+1],clr=j===3?'#92f2b3':j===1||j===5?'#ffd182':'#b8c8b0';poly([[a,.13,.22],[b,.13,.22],[b,.13,.85],[a,.13,.85]],clr+'55',clr,3);boardText(gateLabels[j],(a+b)/2,.15,.64,13,'#fff2bd')}
  if(pegSpark&&now<pegSpark.until){const p=projection(pegSpark.x,.17,pegSpark.z),t=(pegSpark.until-now)/150;ctx.strokeStyle='#f8d18c'+Math.floor(t*210).toString(16).padStart(2,'0');ctx.lineWidth=1.5;for(let k=0;k<6;k++){const a=k*Math.PI/3,rr=4+(1-t)*13;ctx.beginPath();ctx.moveTo(p[0]+Math.cos(a)*rr,p[1]+Math.sin(a)*rr);ctx.lineTo(p[0]+Math.cos(a)*(rr+5),p[1]+Math.sin(a)*(rr+5));ctx.stroke()}}
@@ -94,7 +96,7 @@ function unlock(){if(!sound)return;try{if(!audio)audio=new (window.AudioContext|
 function ping(freq=740,duration=.08,gain=.035){if(!sound||!audio||audio.state!=='running')return;try{const t=audio.currentTime,o=audio.createOscillator(),g=audio.createGain();o.type='triangle';o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(freq*.57,t+duration);g.gain.setValueAtTime(gain,t);g.gain.exponentialRampToValueAtTime(.0001,t+duration);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+duration)}catch{}}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function stopIdle(){if(idleRaf)cancelAnimationFrame(idleRaf);idleRaf=0;idleLast=0}
-function startIdle(){if(idleRaf||!entered||document.hidden)return;const start=performance.now();const step=now=>{if(!entered||document.hidden){idleRaf=0;return}if(now-idleLast>=40){if(!busy){const maxTravel=Math.max(.1,Math.min(2.45,...visibleCoins.map(c=>c[2]-.30)));const phase=(now-start)%3000/3000;plate=.1+(maxTravel-.1)*(.5-.5*Math.cos(phase*Math.PI*2))}if(!raf)render();idleLast=now}idleRaf=requestAnimationFrame(step)};idleRaf=requestAnimationFrame(step)}
+function startIdle(){if(idleRaf||!entered||document.hidden)return;const step=now=>{if(!entered||document.hidden){idleRaf=0;return}if(now-idleLast>=40){if(!raf)render();idleLast=now}idleRaf=requestAnimationFrame(step)};idleRaf=requestAnimationFrame(step)}
 function canQueue(){return entered&&!!state&&!document.hidden&&!state.bonus&&(!busy||activeKind==='drop')&&dropQueue.length<5&&state.credits>dropQueue.length+(busy&&activeKind==='drop'&&!confirmedInFlight?1:0)}
 function controls(){if(entered)startIdle();else stopIdle();const valid=entered&&!!state&&!busy&&!document.hidden;$('aim').disabled=true;$('drop').disabled=!canQueue();$('spin').disabled=!valid||!state?.spins||!!state?.bonus||dropQueue.length>0;$('enter').disabled=busy||dropQueue.length>0;text('queued',dropQueue.length?dropQueue.length+' queued':'');$('enter').textContent=entered?'Leave table':'Enter table';$('inactive').hidden=entered;document.querySelector('.machine').classList.toggle('active',entered);text('machineState',entered?'ACTIVE':'STANDBY')}
 function stats(){if(!state)return;text('balance',Number(state.credits).toLocaleString());text('spent',state.spent||0);text('collected',state.collected||0);text('bonus',state.bonus||0);text('spinCount',state.spins||0);text('bedCount',(state.coins?.length||0)+' coins on table');controls()}
@@ -105,10 +107,10 @@ function mixFrames(a,b,t){const map=new Map(a.map(c=>[c[0],c]));return b.map(c=>
 function animation(run,ms){return new Promise(resolve=>{const start=performance.now();let last=0;const step=now=>{if(!entered||document.hidden){raf=0;resolve();return}const t=Math.min(1,(now-start)/ms);if(now-last>=31||t===1){run(t);render();last=now}if(t<1)raf=requestAnimationFrame(step);else{raf=0;resolve()}};raf=requestAnimationFrame(step)})}
 async function animateDrop(before,after){const e=after.event;if(!e||e.kind!=='drop')return;let finalX=e.x;const paid=e.paid, path=e.path?.length?e.path:[finalX,finalX];let clink=-1;
  await animation(t=>{const seg=path.length-1,f=t*seg,i=Math.min(seg-1,Math.floor(f)),frac=f-i,u=frac*frac*(3-2*frac),z=4.4-4.2*(i+frac*frac)/seg;pegBall={x:path[i]+(path[i+1]-path[i])*u,y:.1,z,turn:t*12};if(i!==clink){clink=i;pegSpark={x:pegBall.x,z:pegBall.z,until:performance.now()+150};ping(730+i*70,.067,.024)}},reduced?130:paid?830:420);pegBall=null;pegSpark=null;gateGlow={index:gateIndex(finalX),until:performance.now()+650};
- const start=[...before,[e.id,finalX,.48,0]],frames=[start,...(e.frames||[])];ping(190,.25,.018);
- await animation(t=>{const f=t*(frames.length-1),i=Math.min(frames.length-2,Math.floor(f));plate=.1+2.35*t;visibleCoins=mixFrames(frames[i],frames[i+1],f-i)},reduced?95:paid?295:190);
+ const start=[...before,[e.id,finalX,.48,0]],frames=[start,...(e.frames||[])];visibleCoins=start;render();const now=performance.now(),phase=((now-motorStart)%MOTOR_PERIOD+MOTOR_PERIOD)%MOTOR_PERIOD;await sleep((MOTOR_PERIOD-phase)%MOTOR_PERIOD);ping(190,.25,.018);
+ await animation(t=>{const f=t*(frames.length-1),i=Math.min(frames.length-2,Math.floor(f));visibleCoins=mixFrames(frames[i],frames[i+1],f-i)},MOTOR_PERIOD/2);
  const finalFrame=frames.at(-1),ids=new Set(e.fall||[]);falling=finalFrame.filter(c=>ids.has(c[0])).map(c=>({x:c[1],y:Math.max(7.12,c[2]),z:.1+(c[3]||0)*.084,angle:c[0]*2.39996}));visibleCoins=after.coins;let startFalls=falling.map(c=>({...c}));
- await animation(t=>{plate=2.45-2.35*t;falling=startFalls.map((c,i)=>({x:c.x+Math.sin(i)*.12*t,y:c.y+.42*t,z:c.z-.72*t*t,tilt:.15*Math.sin(t*Math.PI),angle:c.angle+3*t}));},reduced?80:paid?260:175);plate=.1;falling=[];ping(e.award?1120:310,e.award?.13:.06,.035);
+ await animation(t=>{falling=startFalls.map((c,i)=>({x:c.x+Math.sin(i)*.12*t,y:c.y+.42*t,z:c.z-.72*t*t,tilt:.15*Math.sin(t*Math.PI),angle:c.angle+3*t}));},reduced?80:paid?260:175);falling=[];ping(e.award?1120:310,e.award?.13:.06,.035);
  if(e.award)showToast('+'+e.award+' TOKENS');else if(e.spin_earned)showToast('BONUS SPIN');else if(e.lane_bonus)showToast('+1 FREE DROP');render();
 }
 async function animateSpin(after){const e=after.event;const nodes=[...$('reels').children];const chars=Object.values(glyph);nodes.forEach(n=>n.classList.add('rolling'));const timer=setInterval(()=>nodes.forEach((n,i)=>{if(n.classList.contains('rolling'))n.textContent=chars[Math.floor(Math.random()*chars.length)]}),90);
@@ -117,7 +119,7 @@ async function animateSpin(after){const e=after.event;const nodes=[...$('reels')
 }
 function scheduleNext(){clearTimeout(autoTimer);if(!entered||busy||document.hidden||!state)return;if(state.bonus>0){autoTimer=setTimeout(()=>act('bonus'),100);return}if(dropQueue.length){const x=dropQueue.shift();act('drop',x)}}
 function queueDrop(){if(!canQueue())return;unlock();updateAim();dropQueue.push(Number(aim.toFixed(2)));ping(920,.045,.022);controls();if(busy){status('Token queued · '+dropQueue.length+' waiting');return}scheduleNext()}
-async function act(action,dropX=aim){if(!entered||busy||document.hidden||!state)return;unlock();busy=true;activeKind=action;confirmedInFlight=false;controls();const old=visibleCoins.slice(),generation=epoch,v=state.version;plate=.1;status(action==='spin'?'Spinning the bonus reels…':action==='bonus'?'Dropping free bonus token…':'Token released · '+(dropQueue.length?dropQueue.length+' queued':'pusher advancing'));
+async function act(action,dropX=aim){if(!entered||busy||document.hidden||!state)return;unlock();busy=true;activeKind=action;confirmedInFlight=false;controls();const old=visibleCoins.slice(),generation=epoch,v=state.version;status(action==='spin'?'Spinning the bonus reels…':action==='bonus'?'Dropping free bonus token…':'Token released · '+(dropQueue.length?dropQueue.length+' queued':'pusher advancing'));
  try{if(action==='drop'){pegBall={x:dropX,y:.1,z:4.4};render();ping(550,.04,.028)}
  const next=await rpc(action,{version:v,x:dropX});if(generation!==epoch)return;
  // Update confirmed balance immediately. The cabinet animation is presentation only.
@@ -128,7 +130,7 @@ async function act(action,dropX=aim){if(!entered||busy||document.hidden||!state)
  }catch(e){pegBall=null;dropQueue=[];status(e.message||'Cabinet disconnected.');try{const next=await rpc('status');if(generation===epoch)setState(next)}catch{}}
  finally{if(generation===epoch){busy=false;activeKind=null;confirmedInFlight=false;controls();scheduleNext()}}
 }
-async function toggleEnter(){if(busy||!account)return;unlock();busy=true;controls();clearTimeout(autoTimer);dropQueue=[];try{if(entered){entered=false;plate=.1;const s=await rpc('leave');setState(s);status('Table paused. Your coins are saved.')}else{const s=await rpc('enter');sweepStart=performance.now();entered=true;setState(s);status('Cabinet active. Time your drop with the moving chute.')}}catch(e){status(e.message||'Unable to connect to cabinet.')}finally{busy=false;controls();scheduleNext()}}
+async function toggleEnter(){if(busy||!account)return;unlock();busy=true;controls();clearTimeout(autoTimer);dropQueue=[];try{if(entered){entered=false;plate=.1;const s=await rpc('leave');setState(s);status('Table paused. Your coins are saved.')}else{const s=await rpc('enter');sweepStart=performance.now();motorStart=sweepStart;entered=true;setState(s);status('Cabinet active. Time your drop with the moving chute.')}}catch(e){status(e.message||'Unable to connect to cabinet.')}finally{busy=false;controls();scheduleNext()}}
 $('enter').onclick=toggleEnter;$('drop').onclick=queueDrop;$('spin').onclick=()=>act('spin');
 $('sound').onclick=()=>{sound=!sound;try{localStorage.setItem('nlSound',String(sound))}catch{}text('sound','Sound: '+(sound?'on':'off'));unlock()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(autoTimer);stopIdle();dropQueue=[]}else{render();controls();scheduleNext()}});
