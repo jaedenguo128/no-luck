@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id), canvas=$('view'); let ctx=canvas.getContext('2d'),baseCanvas=null;
 const W=900,H=820, glyph={skull:'☠',diamond:'◆',crown:'♛',seven:'7',black:'✦'};
-let client,account=null,state=null,entered=false,busy=false,aim=3.5,visibleCoins=[],plate=.1,pegBall=null,falling=[],raf=0,idleRaf=0,idleLast=0,autoTimer=0,toastTimer=0,epoch=0,audio=null,sound=true,sweepStart=0,dropQueue=[],activeKind=null,confirmedInFlight=false,queuedTimer=0;
+let client,account=null,state=null,entered=false,busy=false,aim=3.5,visibleCoins=[],plate=.1,pegBall=null,falling=[],raf=0,idleRaf=0,idleLast=0,autoTimer=0,toastTimer=0,epoch=0,audio=null,sound=true,sweepStart=0,dropQueue=[],activeKind=null,confirmedInFlight=false,queuedTimer=0,gateGlow=null,pegSpark=null;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 try{sound=localStorage.getItem('nlSound')!=='false'}catch{}
 function text(id,s){$(id).textContent=s}
@@ -18,17 +18,34 @@ function disk(x,y,z,r,thick,tilt=0,angle=0){const n=16,ring=(h,rr=r)=>Array.from
  if(rad>12){ctx.save();ctx.translate(cx,cy);ctx.rotate(angle*.30);ctx.scale(1,.55);ctx.fillStyle='#795022';ctx.font='800 '+Math.max(9,rad*.73)+'px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('NL',0,0);ctx.restore()}
 }
 function boardText(label,x,y,z,size,color='#d9b273'){const p=projection(x,y,z);ctx.font='900 '+size+'px monospace';ctx.textAlign='center';ctx.fillStyle=color;ctx.textBaseline='middle';ctx.fillText(label,...p)}
-function renderBase(){ctx.clearRect(0,0,W,H);let g=ctx.createRadialGradient(450,180,60,450,420,650);g.addColorStop(0,'#3b3025');g.addColorStop(.55,'#171a18');g.addColorStop(1,'#060809');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+const gates=[0,1.45,2.15,2.95,4.05,4.85,5.55,7],gateLabels=['▼','+1','▼','SPIN','▼','+1','▼'];
+function boardGear(x,z,r,teeth=12){const ring=(radius,offset=0)=>Array.from({length:teeth*4},(_,i)=>{const angle=i*Math.PI*2/(teeth*4)+offset,rr=radius*(i%4===1||i%4===2?1:.82);return [x+Math.cos(angle)*rr,.025,z+Math.sin(angle)*rr]});poly(ring(r),'#37413b','#876e45',1);poly(ring(r*.73,.1),'#1b2827','#5d654c',1);const p=projection(x,.03,z),q=projection(x+r*.46,.03,z),R=Math.abs(q[0]-p[0]);ctx.beginPath();ctx.arc(...p,R,0,Math.PI*2);ctx.fillStyle='#141d1c';ctx.fill();ctx.strokeStyle='#806b48';ctx.lineWidth=2;ctx.stroke();for(let i=0;i<6;i++){const t=i*Math.PI/3;const p2=projection(x+Math.cos(t)*r*.58,.035,z+Math.sin(t)*r*.58);ctx.beginPath();ctx.arc(...p2,2.2,0,Math.PI*2);ctx.fillStyle='#b59b64';ctx.fill()}}
+function boardLight(x,z,color,r=4){const p=projection(x,.07,z),g=ctx.createRadialGradient(p[0],p[1],0,p[0],p[1],r*3);g.addColorStop(0,color);g.addColorStop(.3,color+'66');g.addColorStop(1,color+'00');ctx.fillStyle=g;ctx.beginPath();ctx.arc(...p,r*3,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(...p,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#171b19';ctx.lineWidth=1;ctx.stroke()}
+function gateIndex(x){for(let i=0;i<gates.length-1;i++)if(x<gates[i+1]||(i===3&&x===4.05)||(i===4&&x===4.85)||(i===5&&x===5.55))return i;return 6}
+function renderBase(){ctx.clearRect(0,0,W,H);let g=ctx.createRadialGradient(450,180,60,450,420,650);g.addColorStop(0,'#43412d');g.addColorStop(.4,'#1b2927');g.addColorStop(.75,'#121b1a');g.addColorStop(1,'#07090a');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // Distant machine room: ribbed side walls, industrial conduits and soft illumination.
+ for(let k=0;k<7;k++){const x=18+k*27;ctx.fillStyle=k%2?'#20312d77':'#101a18aa';ctx.fillRect(x,0,13,690);ctx.fillRect(W-x-13,0,13,690)}
+ for(let side of [0,1]){const x=side?W-54:54;ctx.strokeStyle='#9d76494a';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(x,34);ctx.lineTo(x,274);ctx.lineTo(x+(side?-38:38),330);ctx.lineTo(x+(side?-38:38),690);ctx.stroke();ctx.strokeStyle='#2d666455';ctx.lineWidth=2;ctx.stroke()}
  // Rear cabinet: layered iron, engraved panel, illuminated brass trim.
  poly([[-.65,-.18,-.3],[7.65,-.18,-.3],[7.65,-.18,5.55],[-.65,-.18,5.55]],'#121517','#8b734c',3);
  poly([[-.38,-.10,.12],[7.38,-.10,.12],[7.38,-.10,5.33],[-.38,-.10,5.33]],'#25251f','#6f573b',2);
- poly([[.03,0,.57],[6.97,0,.57],[6.97,0,4.95],[.03,0,4.95]],'#101614','#b0915d',2);
+ const pg=ctx.createLinearGradient(260,125,650,360);pg.addColorStop(0,'#193232');pg.addColorStop(.48,'#17211f');pg.addColorStop(1,'#33221c');poly([[.03,0,.57],[6.97,0,.57],[6.97,0,4.95],[.03,0,4.95]],pg,'#b0915d',2);
+ // Art-deco machine backing, engraved rails and cog motifs behind the actual pegs.
+ poly([[.16,.015,.75],[1.35,.015,.75],[5.2,.015,4.76],[4.37,.015,4.76]],'#9e76451b','#a78a4c50');
+ poly([[1.55,.015,.75],[2.22,.015,.75],[6.82,.015,4.36],[6.82,.015,3.81]],'#26666138','#409d8a44');
+ for(let k=0;k<3;k++){line3([.15,.027,1.05+k*.20],[1.28,.027,1.05+k*.20],'#b78c5070',2);line3([5.72,.027,1.05+k*.20],[6.85,.027,1.05+k*.20],'#b78c5070',2)}
+ boardGear(1.05,3.35,.66,11);boardGear(5.96,3.44,.79,12);boardGear(2.10,1.88,.46,10);boardGear(4.87,1.69,.54,10);
+ const shield=[[3.5,.042,3.94],[4.18,.042,3.19],[3.5,.042,2.45],[2.82,.042,3.19]];
+ poly(shield,'#102b2b','#ad9259',2);poly([[3.5,.044,3.71],[3.98,.044,3.19],[3.5,.044,2.68],[3.02,.044,3.19]],'#24433c','#609681',1);
+ boardText('NL',3.5,.05,3.19,25,'#d1b578');
+ for(let z=.95;z<4.7;z+=.43){boardLight(.25,z,'#8c9d78',2.2);boardLight(6.75,z,'#b78b53',2.2)}
+ for(let x of [.26,6.74]){for(let z of [.79,4.71]){const p=projection(x,.05,z);ctx.beginPath();ctx.arc(...p,4.5,0,Math.PI*2);ctx.fillStyle='#b3a27b';ctx.fill();ctx.strokeStyle='#5b4a30';ctx.stroke();ctx.beginPath();ctx.moveTo(p[0]-2.8,p[1]);ctx.lineTo(p[0]+2.8,p[1]);ctx.stroke()}}
  for(let k=0;k<9;k++){line3([.12,.03,.65+k*.46],[6.88,.03,.65+k*.46],'#72634422')}
  for(let k=0;k<12;k++){line3([.12+k*.6,.035,.65],[.12+k*.6,.035,4.9],'#72634418')}
- boardText('N O  L U C K',3.5,.06,5.14,21,'#f3d49b');boardText('M E C H A N I C A L   P E G   F I E L D',3.5,.05,4.77,9,'#c0a578');
+ boardText('N O  L U C K',3.5,.06,5.14,21,'#f3d49b');boardText('F O R T U N E   W O R K S',3.5,.05,4.77,10,'#d4b67c');
  for(let row=0;row<6;row++)for(let j=0;j<7;j++){const x=.62+j*.94+(row%2?.22:0);if(x>6.79)continue;const z=4.35-row*.54,p=projection(x,.11,z);ctx.beginPath();ctx.arc(p[0]+1,p[1]+2,5,0,Math.PI*2);ctx.fillStyle='#0009';ctx.fill();let rg=ctx.createRadialGradient(p[0]-2,p[1]-2,0,p[0],p[1],5);rg.addColorStop(0,'#fff2ca');rg.addColorStop(.5,'#bd9862');rg.addColorStop(1,'#5e4624');ctx.fillStyle=rg;ctx.beginPath();ctx.arc(...p,4.5,0,Math.PI*2);ctx.fill()}
- // Five gates. A center gate releases a bonus spin.
- for(let j=0;j<5;j++){const gates=[0,1.45,2.95,4.05,5.55,7],a=gates[j],b=gates[j+1],center=j===2;poly([[a,.10,.20],[b,.10,.20],[b,.10,.86],[a,.10,.86]],center?'#334b39':'#20231f',center?'#83d59b':'#68553e',center?2:1);boardText(center?'SPIN':'▼',(a+b)/2,.12,.54,center?13:11,center?'#a6edb9':'#8b7961')}
+ // Seven illuminated, server-mapped lanes. Narrow amber gates award one free drop.
+ for(let j=0;j<7;j++){const a=gates[j],b=gates[j+1],center=j===3,extra=j===1||j===5;poly([[a,.10,.20],[b,.10,.20],[b,.10,.86],[a,.10,.86]],center?'#234738':extra?'#594027':'#202925',center?'#83d59b':extra?'#edb75f':'#68553e',center||extra?2:1);boardText(gateLabels[j],(a+b)/2,.12,.64,center?13:extra?13:11,center?'#b3f6c7':extra?'#ffe4a0':'#8d9b83');boardLight((a+b)/2,.78,center?'#65cb98':extra?'#e6ad58':'#637f73',2.7)}
  // Suspended drop rail and aimed chute.
  line3([.30,.17,4.64],[6.7,.17,4.64],'#806d52',7);line3([.30,.20,4.67],[6.7,.20,4.67],'#d4b379',2);
 
@@ -46,6 +63,9 @@ function renderBase(){ctx.clearRect(0,0,W,H);let g=ctx.createRadialGradient(450,
 }
 function updateAim(now=performance.now()){if(!entered)return;const phase=((now-sweepStart)%3000+3000)%3000/3000;aim=.29+6.42*(phase<.5?phase*2:2-phase*2);$('aim').value=aim;text('aimValue',aim<2.75?'LEFT':aim>4.25?'RIGHT':'CENTER')}
 function render(){updateAim();if(!baseCanvas){baseCanvas=document.createElement('canvas');baseCanvas.width=W;baseCanvas.height=H;const main=ctx;ctx=baseCanvas.getContext('2d');renderBase();ctx=main}ctx.clearRect(0,0,W,H);ctx.drawImage(baseCanvas,0,0);
+ const now=performance.now();if(entered){for(let j=0;j<7;j++){const a=gates[j],b=gates[j+1],color=j===3?'#83dfb0':j===1||j===5?'#ffbc6b':'#788b7c';if((Math.floor(now/180)+j)%7<2)boardLight((a+b)/2,.78,color,3.2)}}
+ if(gateGlow&&now<gateGlow.until){const j=gateGlow.index,a=gates[j],b=gates[j+1],clr=j===3?'#92f2b3':j===1||j===5?'#ffd182':'#b8c8b0';poly([[a,.13,.22],[b,.13,.22],[b,.13,.85],[a,.13,.85]],clr+'55',clr,3);boardText(gateLabels[j],(a+b)/2,.15,.64,13,'#fff2bd')}
+ if(pegSpark&&now<pegSpark.until){const p=projection(pegSpark.x,.17,pegSpark.z),t=(pegSpark.until-now)/150;ctx.strokeStyle='#f8d18c'+Math.floor(t*210).toString(16).padStart(2,'0');ctx.lineWidth=1.5;for(let k=0;k<6;k++){const a=k*Math.PI/3,rr=4+(1-t)*13;ctx.beginPath();ctx.moveTo(p[0]+Math.cos(a)*rr,p[1]+Math.sin(a)*rr);ctx.lineTo(p[0]+Math.cos(a)*(rr+5),p[1]+Math.sin(a)*(rr+5));ctx.stroke()}}
  box(aim-.25,aim+.25,.06,.38,4.45,4.78,['#211b16','#664c30','#916431','#d0a76a']);
  line3([aim,.21,4.39],[aim,.21,4.12],'#e5bc75',1.5);
  line3([aim-.19,.392,4.46],[aim+.19,.392,4.46],'#f4c76d',2);
@@ -59,7 +79,7 @@ function render(){updateAim();if(!baseCanvas){baseCanvas=document.createElement(
  // Drop shadow and 3D disc tokens (sorted back-to-front).
  const rendered=visibleCoins.slice().sort((a,b)=>(a[3]||0)-(b[3]||0)||a[2]-b[2]);
  for(const c of rendered){const x=c[1],y=c[2],level=c[3]||0,lip=y>=6.78&&y<7.25?.12*Math.min(1,(y-6.78)/.16):.025,z=lip+level*.084;if(y>=7.23)continue;const angle=c[0]*2.39996,tilt=level>0?.026+Math.sin(c[0]*3)*.014:y>6.85?.027:.003;const p=projection(x+.04,y+.06,Math.max(.02,z-.075));const q=projection(x+.30,y,z);ctx.beginPath();ctx.ellipse(p[0],p[1],Math.abs(q[0]-p[0]),Math.max(3,Math.abs(q[0]-p[0])*.4),0,0,Math.PI*2);ctx.fillStyle=level?'#0009':'#0005';ctx.fill();disk(x,y,z,.285,.076,tilt,angle)}
- if(pegBall){const p=pegBall;if(p.z>.25){const k=projection(p.x,.16,p.z);const rad=projection(p.x+.17,.16,p.z)[0]-k[0];const gg=ctx.createRadialGradient(k[0]-rad*.3,k[1]-rad*.4,1,k[0],k[1],rad);gg.addColorStop(0,'#ffeea3');gg.addColorStop(.5,'#e3b75d');gg.addColorStop(1,'#8f5b23');ctx.beginPath();ctx.ellipse(k[0],k[1],rad,rad*.85,0,0,Math.PI*2);ctx.fillStyle=gg;ctx.fill();ctx.strokeStyle='#f8d381';ctx.stroke()}else disk(p.x,p.y,p.z,.285,.076)}
+ if(pegBall){const p=pegBall;if(p.z>.25){const k=projection(p.x,.16,p.z);const rad=projection(p.x+.17,.16,p.z)[0]-k[0];const gg=ctx.createRadialGradient(k[0]-rad*.3,k[1]-rad*.4,1,k[0],k[1],rad);gg.addColorStop(0,'#ffeea3');gg.addColorStop(.5,'#e3b75d');gg.addColorStop(1,'#8f5b23');ctx.beginPath();ctx.ellipse(k[0],k[1],rad*Math.max(.42,Math.abs(Math.cos(p.turn||0))),rad*.85,0,0,Math.PI*2);ctx.fillStyle=gg;ctx.fill();ctx.strokeStyle='#f8d381';ctx.stroke()}else disk(p.x,p.y,p.z,.285,.076)}
  // Return tray, visible through cabinet opening.
  box(-.18,7.18,7.28,8.17,-.61,-.50,['#131714','#3c3226','#4d3b28','#161917']);
  box(-.27,7.27,8.15,8.33,-.61,-.15,['#22221c','#3f3326','#52412e','#98784f']);
@@ -84,16 +104,16 @@ function showToast(s){clearTimeout(toastTimer);text('toast',s);$('toast').hidden
 function mixFrames(a,b,t){const map=new Map(a.map(c=>[c[0],c]));return b.map(c=>{const prior=map.get(c[0])||c;return [c[0],prior[1]+(c[1]-prior[1])*t,prior[2]+(c[2]-prior[2])*t,(prior[3]||0)+((c[3]||0)-(prior[3]||0))*t]})}
 function animation(run,ms){return new Promise(resolve=>{const start=performance.now();let last=0;const step=now=>{if(!entered||document.hidden){raf=0;resolve();return}const t=Math.min(1,(now-start)/ms);if(now-last>=31||t===1){run(t);render();last=now}if(t<1)raf=requestAnimationFrame(step);else{raf=0;resolve()}};raf=requestAnimationFrame(step)})}
 async function animateDrop(before,after){const e=after.event;if(!e||e.kind!=='drop')return;let finalX=e.x;const paid=e.paid, path=e.path?.length?e.path:[finalX,finalX];let clink=-1;
- await animation(t=>{const f=t*(path.length-1),i=Math.min(path.length-2,Math.floor(f)),frac=f-i;pegBall={x:path[i]+(path[i+1]-path[i])*frac,y:.1,z:4.4-4.2*t};if(i!==clink){clink=i;ping(730+i*70,.06,.025)}},reduced?85:paid?235:125);pegBall=null;
+ await animation(t=>{const seg=path.length-1,f=t*seg,i=Math.min(seg-1,Math.floor(f)),frac=f-i,u=frac*frac*(3-2*frac),z=4.4-4.2*(i+frac*frac)/seg;pegBall={x:path[i]+(path[i+1]-path[i])*u,y:.1,z,turn:t*12};if(i!==clink){clink=i;pegSpark={x:pegBall.x,z:pegBall.z,until:performance.now()+150};ping(730+i*70,.067,.024)}},reduced?130:paid?830:420);pegBall=null;pegSpark=null;gateGlow={index:gateIndex(finalX),until:performance.now()+650};
  const start=[...before,[e.id,finalX,.48,0]],frames=[start,...(e.frames||[])];ping(190,.25,.018);
  await animation(t=>{const f=t*(frames.length-1),i=Math.min(frames.length-2,Math.floor(f));plate=.1+2.35*t;visibleCoins=mixFrames(frames[i],frames[i+1],f-i)},reduced?95:paid?295:190);
  const finalFrame=frames.at(-1),ids=new Set(e.fall||[]);falling=finalFrame.filter(c=>ids.has(c[0])).map(c=>({x:c[1],y:Math.max(7.12,c[2]),z:.1+(c[3]||0)*.084,angle:c[0]*2.39996}));visibleCoins=after.coins;let startFalls=falling.map(c=>({...c}));
- await animation(t=>{plate=2.45-2.35*t;falling=startFalls.map((c,i)=>({x:c.x+Math.sin(i)*.12*t,y:c.y+.42*t,z:c.z-.72*t*t,tilt:.15*Math.sin(t*Math.PI),angle:c.angle+3*t}));},reduced?65:paid?155:105);plate=.1;falling=[];ping(e.award?1120:310,e.award?.13:.06,.035);
- if(e.award)showToast('+'+e.award+' TOKENS');else if(e.spin_earned)showToast('BONUS SPIN');render();
+ await animation(t=>{plate=2.45-2.35*t;falling=startFalls.map((c,i)=>({x:c.x+Math.sin(i)*.12*t,y:c.y+.42*t,z:c.z-.72*t*t,tilt:.15*Math.sin(t*Math.PI),angle:c.angle+3*t}));},reduced?80:paid?260:175);plate=.1;falling=[];ping(e.award?1120:310,e.award?.13:.06,.035);
+ if(e.award)showToast('+'+e.award+' TOKENS');else if(e.spin_earned)showToast('BONUS SPIN');else if(e.lane_bonus)showToast('+1 FREE DROP');render();
 }
 async function animateSpin(after){const e=after.event;const nodes=[...$('reels').children];const chars=Object.values(glyph);nodes.forEach(n=>n.classList.add('rolling'));const timer=setInterval(()=>nodes.forEach((n,i)=>{if(n.classList.contains('rolling'))n.textContent=chars[Math.floor(Math.random()*chars.length)]}),90);
  try{for(let i=0;i<3;i++){await sleep(reduced?150:i===0?650:430);nodes[i].textContent=glyph[e.reels[i]];nodes[i].classList.remove('rolling');ping(470+i*120,.12)}}finally{clearInterval(timer);nodes.forEach((n,i)=>{n.textContent=glyph[e.reels[i]];n.classList.remove('rolling')})}
- if(e.reward){showToast(e.reward+' FREE DROPS');status('Triple match! '+e.reward+' free tokens are dropping onto the table.');ping(1180,.3,.06)}else status('No triple match. Keep your next bonus spin for later.');
+ if(e.reward){showToast(e.reward+' FREE DROPS');status((e.match==='pair'?'Pair match! ':'Triple match! ')+e.reward+' free tokens are dropping onto the table.');ping(1180,.3,.06)}else status('No match this spin. The next center-gate token earns another spin.');
 }
 function scheduleNext(){clearTimeout(autoTimer);if(!entered||busy||document.hidden||!state)return;if(state.bonus>0){autoTimer=setTimeout(()=>act('bonus'),100);return}if(dropQueue.length){const x=dropQueue.shift();act('drop',x)}}
 function queueDrop(){if(!canQueue())return;unlock();updateAim();dropQueue.push(Number(aim.toFixed(2)));ping(920,.045,.022);controls();if(busy){status('Token queued · '+dropQueue.length+' waiting');return}scheduleNext()}
@@ -104,7 +124,7 @@ async function act(action,dropX=aim){if(!entered||busy||document.hidden||!state)
  const advanced=next.version>v;state=next;confirmedInFlight=true;stats();
  if(advanced){if(action==='spin')await animateSpin(next);else await animateDrop(old,next)}
  if(generation!==epoch)return;pegBall=null;setState(next);
- if(action!=='spin'){const e=next.event;status((e?.award?'Returned '+e.award+' token'+(e.award===1?'':'s')+'. ':'')+(e?.spin_earned?'Center gate: bonus spin earned.':next.bonus?'Free drops remaining: '+next.bonus+'.':dropQueue.length?dropQueue.length+' queued.':'Time your next drop.'))}
+ if(action!=='spin'){const e=next.event;status((e?.award?'Returned '+e.award+' token'+(e.award===1?'':'s')+'. ':'')+(e?.spin_earned?'Center gate: bonus spin earned.':e?.lane_bonus?'Amber gate: one free drop earned.':next.bonus?'Free drops remaining: '+next.bonus+'.':dropQueue.length?dropQueue.length+' queued.':'Time your next drop.'))}
  }catch(e){pegBall=null;dropQueue=[];status(e.message||'Cabinet disconnected.');try{const next=await rpc('status');if(generation===epoch)setState(next)}catch{}}
  finally{if(generation===epoch){busy=false;activeKind=null;confirmedInFlight=false;controls();scheduleNext()}}
 }
