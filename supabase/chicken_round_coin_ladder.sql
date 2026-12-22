@@ -1,0 +1,1 @@
+alter table nl_private.chicken_rounds add column ladder numeric[] not null default '{}'::numeric[];
