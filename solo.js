@@ -1,11 +1,11 @@
 
 'use strict';
-const $=id=>document.getElementById(id),games=['Blackjack','Texas Hold’em','Roulette','Buckshot'],descriptions={'Texas Hold’em':'Two private cards, five community cards. Check, bet, call, raise or fold across four betting streets. Best five-card hand wins.',Blackjack:'Beat the dealer without going over 21. Server-verified wins and points count on your account.',Roulette:'Choose red or black. Server-verified wins and points count on your account.',Buckshot:'Five lives, eight inventory slots. Collect supplies each round. Recovery locks below three lives. Unranked; uses your shared account tokens.'},profits=[.5,1,1.5,2.5,4],losses=[1.5,1,.75,.5,1.25],red=new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]),order=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26],tau=Math.PI*2;
+const $=id=>document.getElementById(id),games=['Blackjack','Texas Hold’em','Roulette','Buckshot'],descriptions={'Texas Hold’em':'Two private cards, five community cards. Check, bet, call, raise or fold across four betting streets. Best five-card hand wins.',Blackjack:'Beat the dealer without going over 21. Rewards use your shared tokens.',Roulette:'Choose red or black. Rewards use your shared tokens.',Buckshot:'Five lives, eight inventory slots. Collect supplies each round. Recovery locks below three lives. Uses your shared tokens.'},profits=[.5,1,1.5,2.5,4],losses=[1.5,1,.75,.5,1.25],red=new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]),order=[0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26],tau=Math.PI*2;
 const get=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}},save=(key,val)=>{try{localStorage.setItem(key,JSON.stringify(val))}catch{}},shuffle=a=>{for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a},sleep=ms=>new Promise(r=>setTimeout(r,ms)),rnd=(min,max)=>min+Math.random()*(max-min),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 let accountStats=null,serverRound=null,buckServer=null,history=get('nlHistory',[]);if(!Array.isArray(history))history=[];
 const lv=1; // Fixed Normal difficulty
 let game='Blackjack',active=false,locked=false,w=0,deck=[],hand=[],dealer=[],hp=3,enemy=3,stock={},aiStock={},turnSide='player',round=1,knowledge=null,aiKnowledge=null,token=0,angle=0,ballAngle=0,ballRadius=0,ballVisible=false,rouletteLast=null,audio=null,sound=false,ambient=null,musicTimer=null,master=null,musicBeat=0,soundPreference=get('nlSound',true),phase='idle',playerRecoveryLocked=false,aiRecoveryLocked=false,playerShield=false,aiShield=false;
-const wallet=()=>{$('wallet').textContent=accountStats?accountStats.credits.toLocaleString()+' PTS · '+accountStats.wins.toLocaleString()+' WINS':'Loading account…';$('practiceBudget').hidden=!isDuel();$('practiceBudget').textContent='Unranked · shared account tokens · no ranked wins';};
+const wallet=()=>{$('wallet').textContent=accountStats?accountStats.credits.toLocaleString()+' TOKENS':'Loading account…';$('practiceBudget').hidden=true;};
 function log(s){const e=document.createElement('div');e.textContent=s;$('log').prepend(e);while($('log').children.length>8)$('log').lastElementChild.remove()}
 function say(s,d=''){$('status').textContent=s;$('detail').textContent=d}
 function stageState(s,thinking=false){phase=s;$('stageState').textContent=s;$('stageState').classList.toggle('thinking',thinking);$('meter').hidden=!thinking}
@@ -36,7 +36,7 @@ try{if(!audio){audio=new (window.AudioContext||window.webkitAudioContext)();mast
 $('sound').onclick=()=>enableSound(!sound);
 for(const g of games){const b=document.createElement('button');b.textContent=g;b.onclick=()=>choose(g);$('nav').append(b)}
 function choose(g){if(active||!games.includes(g))return;if($('oddsPanel'))$('oddsPanel').hidden=true;if($('moveCue'))$('moveCue').hidden=true;cueId++;hideItemHover();resetBuckScene();if(g==='Buckshot')resetBuck();token++;game=g;locked=false;rouletteLast=null;ballVisible=false;angle=0;$('stage').dataset.game=g;$('stage').dataset.difficulty=String(lv);$('stage').className='stage'+(isDuel()?' horror':'')+(g==='The Experiment'?' experiment':'');$('title').textContent=g;$('description').textContent=descriptions[g];$('stageTitle').textContent=g==='The Experiment'?'OBSERVATION ROOM':g==='Buckshot'?'THE BACK ROOM':'THE HOUSE / '+g.toUpperCase();$('nav').querySelectorAll('button').forEach(b=>{b.classList.toggle('selected',b.textContent===g);b.setAttribute('aria-pressed',b.textContent===g)});setBusy(false);updateDifficultyVisual();$('log').replaceChildren();$('visual').replaceChildren();stageState('WAITING');callout(isDuel()?(g==='Buckshot'?'“Sit down.”':'“You have been selected.”'):'');say('The table is open.','Set your wager and enter.');controls('Your move');buttons([]);if(g==='Roulette')initWheel();else if(g==='Blackjack')renderBJ(true);else if(g==='Texas Hold’em')renderHoldem();else{hp=enemy=maxLives();round=1;deck=[];stock={scan:1,bypass:1};aiStock={};playerRecoveryLocked=aiRecoveryLocked=playerShield=aiShield=false;renderDuel()}updateAmbient();wallet()}
-function animatedOutcome(win,push,delta){let panel=document.getElementById('nlOutcome');if(!panel){panel=document.createElement('div');panel.id='nlOutcome';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.innerHTML='<div class="inner"><div>ROUND COMPLETE</div><h2></h2><p></p><button type="button">Continue</button></div>';document.body.append(panel);panel.querySelector('button').onclick=()=>{panel.hidden=true};}panel.className=push?'push':win?'win':'loss';panel.querySelector('h2').textContent=push?'PUSH':win?'VICTORY':'DEFEAT';panel.querySelector('p').textContent=(delta>=0?'+':'−')+Math.abs(delta)+' fictional points';panel.hidden=false;panel.querySelector('button').focus();}
+function animatedOutcome(win,push,delta){let panel=document.getElementById('nlOutcome');if(!panel){panel=document.createElement('div');panel.id='nlOutcome';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.innerHTML='<div class="inner"><div>ROUND COMPLETE</div><h2></h2><p></p><button type="button">Continue</button></div>';document.body.append(panel);panel.querySelector('button').onclick=()=>{panel.hidden=true};}panel.className=push?'push':win?'win':'loss';panel.querySelector('h2').textContent=push?'PUSH':win?'VICTORY':'DEFEAT';panel.querySelector('p').textContent=(delta>=0?'+':'−')+Math.abs(delta)+' fictional tokens';panel.hidden=false;panel.querySelector('button').focus();}
 // All real wagers settle on the server; the old local practice wallet is retired.
 function finish(){retryBuck(Error('Reconnect to your saved server match.'))}
 async function start(){if(active||!accountStats)return;if(isDuel())await startBuckServer();else await startServerRound()}
@@ -45,7 +45,7 @@ const suits=['♠','♥','♣','♦'],ranks=['','A','2','3','4','5','6','7','8',
 function score(a){let s=a.reduce((t,c)=>t+Math.min(c.rank,10),0);for(const c of a)if(c.rank===1&&s+10<=21){s+=10;break}return s}
 function card(c,hidden=false){const d=document.createElement('div');d.className='playing-card'+(hidden?' back':c&&['♥','♦'].includes(c.suit)?' red':'');if(!hidden&&c){d.innerHTML='<span class="corner">'+ranks[c.rank]+'</span>'+c.suit;d.setAttribute('aria-label',ranks[c.rank]+' '+c.suit)}else d.setAttribute('aria-label','Face down card');return d}
 function renderBJ(idle=false,reveal=false){const v=$('visual');v.innerHTML='<div class="cards-area"><div class="card-group"><div class="card-label" id="dealerLabel"></div><div class="card-row" id="dealerCards"></div></div><div class="card-group"><div class="card-row" id="playerCards"></div><div class="card-label" id="playerLabel"></div></div></div>';if(idle){$('dealerLabel').textContent='Dealer';$('playerLabel').textContent='You';$('dealerCards').append(card(null,true),card(null,true));$('playerCards').append(card(null,true),card(null,true));return}$('dealerLabel').textContent='Dealer · '+(reveal?score(dealer):dealer.length?score([dealer[0]])+' + ?':'—');$('playerLabel').textContent='You · '+score(hand);dealer.forEach((c,i)=>$('dealerCards').append(card(c,!reveal&&i>0)));hand.forEach(c=>$('playerCards').append(card(c)))}
-// Ranked solo state is server-owned. Only action, round id and version leave the browser.
+// Solo state is server-owned. Only action, round id and version leave the browser.
 async function soloRPC(action,payload={}){
  await window.nlReady;
  const {data,error}=await window.nlClient.rpc('nl_solo',{action,payload});
@@ -62,7 +62,7 @@ function retrySolo(err){
 async function startServerRound(){
  if(active||!accountStats)return;
  const stake=Number($('bet').value);
- if(!Number.isInteger(stake)||stake<1||stake>10000||stake>accountStats.credits){say('Invalid wager or insufficient points.','Choose a whole number, 1–10,000, within your account balance.');return}
+ if(!Number.isInteger(stake)||stake<1||stake>10000||stake>accountStats.credits){say('Invalid wager or insufficient tokens.','Choose a whole number, 1–10,000, within your account balance.');return}
  active=true;lockActions();setBusy(true);buttons([]);$('log').replaceChildren();callout('');
  if(soundPreference&&!sound)enableSound(true);
  stageState('CONNECTING',true);const priorId=serverRound?.id??null;
@@ -72,7 +72,7 @@ async function showServerRound(r,animate){
  const mode=r.mode==='blackjack'?'Blackjack':['poker','holdem'].includes(r.mode)?'Texas Hold’em':'Roulette';
  if(game!==mode){active=false;choose(mode)}
  active=true;lockActions();setBusy(true);buttons([]);w=r.stake;$('bet').value=w;
- log('Server wager: '+w+' points.');
+ log('Server wager: '+w+' tokens.');
  if(r.mode==='holdem'){
   stageState('DEALING',true);say('Two private cards are being dealt.');renderHoldem(r);if(animate)await sleep(800);if(r.result)finishServer(r);else holdemTurn(r);
  }else if(r.mode==='poker'){
@@ -94,7 +94,7 @@ const streets=['Preflop','Flop','Turn','River'];
 function renderHoldem(r=null){
  $('visual').innerHTML='<div class="holdem-table"><div class="holdem-line"><div class="card-label" id="holdemDealerLabel">Dealer</div><div class="card-row" id="holdemDealer"></div></div><div class="holdem-board"><div class="card-label" id="holdemBoardLabel">Community cards</div><div class="card-row" id="holdemBoard"></div></div><div class="holdem-line"><div class="card-row" id="holdemHand"></div><div class="card-label" id="holdemHandLabel">You</div></div></div>';
  $('holdemDealerLabel').textContent=r?.result?'Dealer · '+(r.dealer_name||'Folded'):'Dealer · Private cards';
- $('holdemBoardLabel').textContent=r?streets[r.street-1]+' · Pot '+r.pot+' pts':'Community cards';
+ $('holdemBoardLabel').textContent=r?streets[r.street-1]+' · Pot '+r.pot+' tokens':'Community cards';
  $('holdemHandLabel').textContent=r?'You · '+r.hand_name:'Your hole cards';
  for(let k=0;k<2;k++){
   $('holdemDealer').append(card(r?.result&&r.dealer[k]?convertCard(r.dealer[k]):null,!r?.result||!r.dealer[k]));
@@ -103,7 +103,7 @@ function renderHoldem(r=null){
  for(let k=0;k<5;k++)$('holdemBoard').append(card(r?.board[k]?convertCard(r.board[k]):null,!r?.board[k]));
 }
 function holdemTurn(r){
- locked=false;stageState(streets[r.street-1].toUpperCase());say(r.bot_event,r.hand_name+' · Pot '+r.pot+' pts');controls('Your move',r.to_call?'Call '+r.to_call+' points or raise/fold.':'Check or bet '+r.stake+' points.');
+ locked=false;stageState(streets[r.street-1].toUpperCase());say(r.bot_event,r.hand_name+' · Pot '+r.pot+' tokens');controls('Your move',r.to_call?'Call '+r.to_call+' tokens or raise/fold.':'Check or bet '+r.stake+' tokens.');
  const actions=r.to_call?[['Call '+r.to_call,'Match dealer bet',()=>serverMove('call')],['Raise '+(r.to_call+r.stake),'Call and raise by '+r.stake,()=>serverMove('raise')]]:[['Check','See the next street',()=>serverMove('check')],['Bet '+r.stake,'Fixed limit bet',()=>serverMove('bet')]];
  actions.push(['Fold','Concede the pot',()=>serverMove('fold'),'danger']);buttons(actions);
 }
@@ -145,7 +145,7 @@ async function revealServerDealer(r){
  $('figure').className='figure idle';log('Dealer total: '+score(dealer));finishServer(r);
 }
 function finishServer(r){
- active=false;locked=false;wallet();setBusy(false);const win=r.result==='win',push=r.result==='push',delta=r.payout-(r.mode==='holdem'?r.contributed:r.stake),detail=(delta>=0?'+':'−')+Math.abs(delta)+' account points'+(win?' · +1 win':'');
+ active=false;locked=false;wallet();setBusy(false);const win=r.result==='win',push=r.result==='push',delta=r.payout-(r.mode==='holdem'?r.contributed:r.stake),detail=(delta>=0?'+':'−')+Math.abs(delta)+' account tokens';
  say(push?'Push.':win?'You win.':'The house wins.',detail);log(detail);stageState(push?'PUSH':win?'VICTORY':'DEFEAT');animatedOutcome(win,push,delta);controls('Round complete','Account and leaderboard updated.');buttons([]);
  tone(win?320:95,.5,.07,'sine',win?640:43);
 }
@@ -379,7 +379,7 @@ function chooseSlot(i){if(!active||locked||turnSide!=='player'||!pInventory[i])r
 function buckButtons(){
 let k=pInventory[selectedSlot];if(borrowMode){controls('Select opponent item','Select a highlighted slot in the opponent’s inventory.');buttons([['Cancel','Keep your Override token',()=>{borrowMode=false;renderBuck();buckButtons()}]]);return}
 controls('Your move',k?'Use the selected item or choose a target.':'Select an inventory slot, or choose a target.');
-const opts=[['Take it','A safe self-target keeps your turn',()=>buckPlayerMove('self')],['Give to dealer','Send the hidden result to the opponent',()=>buckPlayerMove('opponent'),'danger'],['Forfeit','Lose this wager',()=>{if(confirm('Forfeit this unranked wager?'))buckServerStep('forfeit')},'danger']];
+const opts=[['Take it','A safe self-target keeps your turn',()=>buckPlayerMove('self')],['Give to dealer','Send the hidden result to the opponent',()=>buckPlayerMove('opponent'),'danger'],['Forfeit','Lose this wager',()=>{if(confirm('Forfeit this wager?'))buckServerStep('forfeit')},'danger']];
 if(k){if(usableBuck(k,'player'))opts.unshift(['Use '+items[k].name,items[k].desc,()=>confirmSlot(selectedSlot),'buck-choice']);else opts.unshift(['Deselect',disabledReason(k),()=>{selectedSlot=-1;renderBuck();buckButtons()}])}buttons(opts)
 }
 function buckTurn(){if(!active)return;turnSide='player';locked=false;selectedSlot=-1;borrowMode=false;buckResult='';sceneAction='';renderBuck();stageState('YOUR TURN');say(currentKnowledge('player')!==null?'You know the next result: '+typeName(currentKnowledge('player')):'Your move.',riskText());callout(hp<3?'“No second chances.”':'“Choose carefully.”');buckButtons()}
@@ -498,7 +498,7 @@ function moveCue(title,detail,icon='◎',danger=false){const cue=$('moveCue');if
 // Probabilities use only information available to the player, not hidden order.
 function renderOdds(){const el=$('oddsPanel');if(el){el.hidden=true;el.replaceChildren()}}
 
-// Server-authoritative unranked Buckshot. Only selected moves and versions leave the browser.
+// Server-authoritative Buckshot. Only selected moves and versions leave the browser.
 async function buckRPC(action,payload={}){
  await window.nlReady;const {data,error}=await window.nlClient.rpc('nl_buck_solo',{action,payload});if(error)throw error;
  accountStats={...(accountStats||{}),credits:data.credits,wins:data.wins};buckServer=data.round;wallet();return data.round;
@@ -512,12 +512,12 @@ function applyBuckSnapshot(r,prior=null){
 }
 async function sharedBuckBrief(first=false){
  lockActions();buttons([]);stageState('ROUND BRIEFING',true);callout('');
- if(first){overlay('THE INVENTORY','Five lives, eight supply slots. This unranked wager uses your shared tokens.','THE RULES');const inner=$('cinematic').children[0],rules=document.createElement('div');rules.className='rules-list';for(const t of ['Choose and use items before your shot. Unused supplies carry over to the next round.','Shot counts are hidden. Safe self-targets retain the turn. Hazards remove lives. Recovery locks below three.','Win to receive twice your stake (net gain equals the wager); lose or forfeit and your stake is lost. No ranked win is awarded.']){const e=document.createElement('div');e.textContent=t;rules.append(e)}inner.append(rules);await ruleWait(13000)}
+ if(first){overlay('THE INVENTORY','Five lives, eight supply slots. This wager uses your shared tokens.','THE RULES');const inner=$('cinematic').children[0],rules=document.createElement('div');rules.className='rules-list';for(const t of ['Choose and use items before your shot. Unused supplies carry over to the next round.','Shot counts are hidden. Safe self-targets retain the turn. Hazards remove lives. Recovery locks below three.','Win to receive twice your stake (net gain equals the wager); lose or forfeit and your stake is lost.']){const e=document.createElement('div');e.textContent=t;rules.append(e)}inner.append(rules);await ruleWait(13000)}
  const names=[...newBuckSlots.player].map(k=>items[pInventory[k]]?.name).filter(Boolean);overlay('ROUND '+round,'Chamber contents hidden. '+names.length+' new supplies.','SUPPLY DROP',names,null);stageState('ROUND '+round+' LOADING',true);tone(76,1.1,.07,'triangle',45);await ruleWait(6500);
  for(let n=3;n>0;n--){overlay('SEQUENCE SEALED','The table is ready.','ROUND '+round,[],null,n);await sleep(750)}
  $('cinematic').hidden=true;$('cinematic').className='cinematic';buckDropping=true;buckDropStarted=performance.now();renderBuck();tone(150,.12,.065,'triangle',52);await sleep(1100);buckDropping=false;newBuckSlots={player:new Set(),ai:new Set()};
 }
-function finishSharedBuck(r){active=false;locked=false;wallet();renderBuck();setBusy(false);const win=r.result==='win',delta=r.payout-r.stake;stageState(win?'VICTORY':'DEFEAT');say(win?'You survived.':'The house wins.',(delta>=0?'+':'−')+Math.abs(delta)+' shared tokens · unranked');log('Account balance confirmed.');animatedOutcome(win,false,delta);controls('Match complete',accountStats.credits<250?'Visit the item shop for emergency tokens.':'Enter again to play.');buttons([]);tone(win?320:95,.5,.07,'sine',win?640:43)}
+function finishSharedBuck(r){active=false;locked=false;wallet();renderBuck();setBusy(false);const win=r.result==='win',delta=r.payout-r.stake;stageState(win?'VICTORY':'DEFEAT');say(win?'You survived.':'The house wins.',(delta>=0?'+':'−')+Math.abs(delta)+' shared tokens');log('Account balance confirmed.');animatedOutcome(win,false,delta);controls('Match complete',accountStats.credits<250?'Visit the item shop for emergency tokens.':'Enter again to play.');buttons([]);tone(win?320:95,.5,.07,'sine',win?640:43)}
 function retryBuck(e){active=true;lockActions();setBusy(true);$('cinematic').hidden=true;stageState('CONNECTION PAUSED');say('Match saved on server.',e?.message||String(e));buttons([['Reconnect','Resume your saved wager',async()=>{try{const r=await buckRPC('status');if(r)await resumeBuck(r,false);else{active=false;choose('Buckshot');setBusy(false)}}catch(err){retryBuck(err)}}]])}
 async function resumeBuck(r,first){if(game!=='Buckshot'){active=false;choose('Buckshot')}active=true;lockActions();setBusy(true);$('bet').value=r.stake;applyBuckSnapshot(r);renderBuck();if(r.result){finishSharedBuck(r);return}if(first)await sharedBuckBrief(true);await continueSharedBuck(r)}
 async function startBuckServer(){const stake=Number($('bet').value);if(!Number.isInteger(stake)||stake<1||stake>10000||stake>accountStats.credits){say('Invalid wager or insufficient tokens.','Use 1–10,000 account tokens.');return}

@@ -1,0 +1,3 @@
+create table nl_private.chicken_rounds(uid uuid primary key references nl_private.players(id) on delete cascade,version bigint not null default 0,mode text not null default 'easy',stake int not null default 0,lane int not null default 0,state text not null default 'idle',multiplier numeric not null default 1,payout int not null default 0,last_move timestamptz not null default now());
+alter table nl_private.chicken_rounds enable row level security;
+revoke all on nl_private.chicken_rounds from public,anon,authenticated;

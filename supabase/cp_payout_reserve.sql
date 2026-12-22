@@ -1,0 +1,2 @@
+alter table nl_private.cp_shared_cabinet add column paid_total bigint not null default 0,add column paid_out bigint not null default 0,add column payout_reserve numeric(20,2) not null default 0;
+alter table nl_private.cp_shared_cabinet add constraint cp_payout_budget check(paid_total>=0 and paid_out>=0 and payout_reserve>=0 and paid_out::numeric<=paid_total::numeric*.95);
